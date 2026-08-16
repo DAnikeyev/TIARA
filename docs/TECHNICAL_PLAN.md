@@ -1,0 +1,109 @@
+# TIARA — Technical Plan (Prototype)
+
+A match-3 / word hybrid: an N×N grid of letters. Swap two adjacent (orthogonal) tiles; if the swap forms a dictionary word along a 1- or 2-segment straight path, the word's tiles are removed, remaining tiles fall, new tiles spawn from the top, and the board is re-checked (combos). If the swap forms no word, it reverts.
+
+## Technology
+
+- **.NET 8**, C# 12.
+- **Game model**: `src/Tiara.Core` — netstandard-compatible class library, **zero UI dependencies**, fully unit-testable. Deterministic given a seed (board generation uses an injectable `Random`/IRandom).
+- **UI**: `src/Tiara.App` — **WPF** desktop app (Windows, per requirement). Board rendered on a `Canvas`; animations via `DoubleAnimation` with easing functions on tile Translate/Fade transforms. MVVM-light (no heavy framework).
+- **Tests**: `src/Tiara.Tests` — xUnit.
+
+## Repo structure
+
+```
+/
+├─ docs/
+│  └─ TECHNICAL_PLAN.md          # this file
+├─ plan/                          # implementation steps (one file per step)
+│  ├─ 00-OVERVIEW.md
+│  ├─ 01-... through 08-...
+├─ data/
+│  ├─ words-full.txt              # full English word list (lowercase, one per line, committed to repo)
+│  ├─ words-10k.txt               # top ~10k words, the trie input (committed, user-editable)
+│  └─ gameconfig.default.json     # default config shipped with the app
+├─ src/
+│  ├─ Tiara.Core/                 # game model
+│  │  ├─ GameConfig.cs            # N, alphabet+weights, minWordLength, seed, animation timings (UI reads these)
+│  │  ├─ Board.cs                 # grid state, swap, revert, gravity, spawn
+│  │  ├─ Tile.cs                  # id + letter (id stable across falls for animation tracking)
+│  │  ├─ WordFinder.cs            # 1/2-segment path search using the trie
+│  │  ├─ Trie.cs                  # prefix trie
+│  │  ├─ GameEngine.cs            # orchestrates swap → find → remove → fall → combo loop; emits event log
+│  │  └─ EngineEvents.cs          # immutable event records (TilesRemoved, TileFell, TileSpawned, SwapReverted, ComboN)
+│  ├─ Tiara.App/                  # WPF UI
+│  │  ├─ MainWindow.xaml          # board canvas + toolbar (Restart, Shuffle, Settings)
+│  │  ├─ BoardControl.cs          # renders tiles, plays animations for engine events
+│  │  ├─ TileView.cs              # visual tile, transform-based animation
+│  │  ├─ SettingsWindow.xaml      # edits GameConfig (N, alphabet, min length, word-list file, timings)
+│  │  └─ ConfigStore.cs           # load/save config JSON next to exe or in %AppData%
+│  └─ Tiara.Tests/
+└─ Tiara.sln
+```
+
+## Core design
+
+### Config (`GameConfig`)
+```json
+{
+  "boardSize": 8,
+  "letters": "EEEEAAAIIOTNNSSRR",   // weighted alphabet; 15 most frequent English letters by default
+  "minWordLength": 5,
+  "wordListPath": "data/words-10k.txt",
+  "seed": null,                      // null = random each run
+  "spawnAttempts": 60,               // shuffle retries to get a solvable-ish board
+  "animationMs": { "swap": 180, "remove": 220, "fall": 260, "spawn": 200 }
+}
+```
+All parameters configurable; Settings window edits and persists this file.
+
+### Board & moves
+- `Tile` has a stable `Id` and a `Letter`. The board is `Tile?[N,N]` (null = empty during cascade).
+- **Swap**: only orthogonally adjacent, both non-null.
+- **Validation**: after a swap, run `WordFinder` restricted to paths that pass through **at least one of the two swapped cells** (a new word cannot exist elsewhere — nothing else changed). This is the key optimization vs. a general word-finder.
+- **Revert**: if no word ≥ `minWordLength` is found, the engine emits `SwapReverted` and restores the previous board state (swap back; no undo machinery needed beyond that).
+- If multiple words overlap, all found words' tiles are removed in the same wave (a tile can belong to only one removal set — union).
+
+### Word search (1- and 2-segment lines)
+8 directions (orthogonal + diagonal). A candidate path starts at a cell and extends in one direction (segment 1), optionally turns **once** (±45° or ±90° relative bend, i.e., any other direction) and extends (segment 2). All cells contiguous; length ≥ minWordLength.
+
+Algorithm (prefix-pruned DFS):
+```
+For each anchor cell a in {swapped1, swapped2}:
+  For each of 8 directions d1:
+    DFS extend from a along d1, walking the trie:
+      - current node must be a valid prefix, else prune this direction
+      - if node is terminal and length >= min and path contains anchor → record word
+      - optionally bend once to direction d2 (d2 != d1 and d2 != -d1), continue DFS
+```
+Trie pruning means dead-end prefixes cut entire branches; cost is tiny for N=8, 10k words. The trie also stores `IsWord` and word string at terminal nodes.
+
+### Gravity & spawn
+- After removal: for each column, tiles fall to fill gaps (stable `Tile.Id`s preserved so UI animates the same visual tile to its new position).
+- New tiles spawn at the top of each column (above-board positions reported so UI can animate them falling in).
+
+### Combo loop
+```
+ApplySwap → FindWords(changedCells)
+  if none → RevertSwap (emit SwapReverted) → done
+  else → remove, fall, spawn → FindWords(all cells that moved or spawned)
+       → repeat (combo counter++) until no words → done
+```
+The engine is **stateless per move**: it takes a board, returns an `EngineResult` containing the ordered event list + final board. The UI plays events sequentially as animations; the model does not wait for animations.
+
+### Dictionary
+- `words-full.txt`: full standard English list (source: SCOWL/english-words or google-10000-english; committed to repo).
+- `words-10k.txt`: the top ~10k by frequency, filtered to A–Z only — this is what the trie is built from. User can replace/regenerate this file to change search-structure size. A tiny tool script (`tools/make-wordlist`) regenerates it from `words-full.txt`.
+
+### UI
+- `Canvas` with one `TileView` (Border + TextBlock) per tile, positioned via `Canvas.Left/Top` bound to tile Id.
+- Input: click tile A then adjacent tile B (or drag) → send to engine → play events:
+  1. swap animation (two tiles slide, eased),
+  2. per event wave: fade-out/scale-out removed tiles, fall animation for moved tiles, drop-in for spawned,
+  3. revert animation if `SwapReverted`.
+- Toolbar: **Restart**, **Shuffle** (regenerate board without restarting app), **Settings** (opens `SettingsWindow`, applies config live).
+- Score display: words found + combo count (simple counters).
+
+## Risks / notes
+- Board generation guarantee: with min length 5 and 10k words, random boards may have zero valid swaps. `spawnAttempts` regenerates until at least one valid swap exists (checked via brute-force over all adjacent swaps with the finder — cheap at N=8: 112 swaps × finder).
+- WPF chosen for "simple Windows UI"; all model logic is UI-free so a future Avalonia/WinUI swap is trivial.
