@@ -1,0 +1,14 @@
+{
+  "boardSize": 8,
+  "letters": "EEEEAAAIIOTNNSSRR",
+  "minWordLength": 5,
+  "wordListPath": "data/words-10k.txt",
+  "seed": null,
+  "spawnAttempts": 60,
+  "animationMs": {
+    "swap": 180,
+    "remove": 220,
+    "fall": 260,
+    "spawn": 200
+  }
+}

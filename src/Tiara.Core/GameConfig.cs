@@ -1,0 +1,78 @@
+namespace Tiara.Core;
+
+/// <summary>
+/// Game configuration edited by the Settings window and persisted as JSON
+/// (camelCase, see <c>data/gameconfig.default.json</c> for the shipped shape).
+/// </summary>
+public sealed record GameConfig
+{
+    /// <summary>Board dimension N (board is N×N). Must be in [3, 20].</summary>
+    public int BoardSize { get; init; } = 8;
+
+    /// <summary>Weighted alphabet: letter frequency on the board is proportional to repetition count.</summary>
+    public string Letters { get; init; } = "EEEEAAAIIOTNNSSRR";
+
+    /// <summary>Minimum length for a swap to count as a word. Must be in [3, BoardSize*2].</summary>
+    public int MinWordLength { get; init; } = 5;
+
+    /// <summary>Path to the word list the trie is built from (relative to the app working directory).</summary>
+    public string WordListPath { get; init; } = "data/words-10k.txt";
+
+    /// <summary>Random seed for reproducible boards; <c>null</c> = new random seed each run.</summary>
+    public int? Seed { get; init; }
+
+    /// <summary>Board-generation retries until a board with at least one valid swap is found.</summary>
+    public int SpawnAttempts { get; init; } = 60;
+
+    /// <summary>Animation durations in milliseconds, read by the UI when playing engine events.</summary>
+    public AnimationTimings AnimationMs { get; init; } = new();
+
+    /// <summary>The factory defaults (all values at their initializers).</summary>
+    public static GameConfig Default { get; } = new();
+
+    /// <summary>
+    /// Throws <see cref="ConfigException"/> with a clear message when any rule is violated:
+    /// BoardSize in [3, 20]; Letters non-empty and containing only A–Z
+    /// (after upper-case normalization); MinWordLength in [3, BoardSize*2].
+    /// </summary>
+    public void Validate()
+    {
+        if (BoardSize is < 3 or > 20)
+            throw new ConfigException($"BoardSize must be between 3 and 20, but was {BoardSize}.");
+
+        if (string.IsNullOrEmpty(Letters))
+            throw new ConfigException("Letters must not be empty.");
+
+        foreach (var ch in Letters)
+        {
+            if (ch < 'A' || ch > 'Z')
+                throw new ConfigException(
+                    $"Letters contains '{ch}' (U+{(int)ch:X4}); only A-Z are allowed after upper-case normalization.");
+        }
+
+        if (MinWordLength < 3 || MinWordLength > BoardSize * 2)
+            throw new ConfigException(
+                $"MinWordLength must be between 3 and BoardSize*2 ({BoardSize * 2}), but was {MinWordLength}.");
+    }
+}
+
+/// <summary>Animation durations (milliseconds) for each effect the UI plays.</summary>
+public sealed record AnimationTimings
+{
+    public int Swap { get; init; } = 180;
+    public int Remove { get; init; } = 220;
+    public int Fall { get; init; } = 260;
+    public int Spawn { get; init; } = 200;
+}
+
+/// <summary>Thrown when a game configuration file contains invalid values or is not valid JSON.</summary>
+public sealed class ConfigException : Exception
+{
+    public ConfigException(string message) : base(message)
+    {
+    }
+
+    public ConfigException(string message, Exception inner) : base(message, inner)
+    {
+    }
+}
