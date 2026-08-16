@@ -8,7 +8,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 |------|-----------|-------------|--------|--------|
 | 01 | `01-SOLUTION-SKELETON.md` | Solution, 3 projects, CI-runnable build | ✅ done | `27e1d8d` |
 | 02 | `02-DATA-AND-CONFIG.md` | Word lists, `GameConfig`, `ConfigStore`, `Trie` | ⚠️ done with notes | `cc4da82` |
-| 03 | `03-BOARD-AND-SWAP.md` | `Board`, `Tile`, swap/revert, seeded generation | ⬜ pending | — |
+| 03 | `03-BOARD-AND-SWAP.md` | `Board`, `Tile`, swap/revert, seeded generation | ✅ done | `efca73b` |
 | 04 | `04-WORD-FINDER.md` | `WordFinder` (1- & 2-segment paths, trie-pruned) | ⬜ pending | — |
 | 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ⬜ pending | — |
 | 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ⬜ pending | — |
@@ -29,3 +29,8 @@ Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠
 - `GameConfig`/`AnimationTimings` records + `Validate()` + `ConfigException`; `ConfigStore` Load/Save via System.Text.Json (missing file → defaults); `Trie` (dedupe, TryWalk, Count, MaxDepth, Words); `DictionaryService` (normalize/skip non a–z).
 - Checkpoint verified by orchestrator: `dotnet test` → 28/28 passed; word counts and `git ls-files data/` confirmed.
 - Notes: 10k list is 9,344 lines — 656 google-10000 entries (ebay, dvd, …) are absent from words_alpha; filter logic verified correct. `ConfigStore` placed in Tiara.Core (step task + tests require it there; stays UI-free). Trie lowercases input; TryWalk is case-insensitive so the finder can walk uppercase board letters directly.
+
+### Step 03 — board, swap, generation (commit `efca73b`)
+- `Tile` record (Id + Letter); `Board` (indexer, Cells, NextTileId, CanSwap, Swap/RevertSwap, Clone, EqualsContent); `IRandom` + `StandardRandom`; `BoardGenerator.Generate` (weighted letters, ids 0..N²-1) and `Shuffle` (Fisher–Yates, keeps multiset/ids).
+- Checkpoint verified by orchestrator: `dotnet test` → 63/63 passed (35 new).
+- Notes: content equality via `EqualsContent(Board)` (mutable container keeps reference Equals); weighted sampling = uniform roll over the Letters string; `Generate` validates config first; board indexer exposes a setter for later gravity/spawn steps.
