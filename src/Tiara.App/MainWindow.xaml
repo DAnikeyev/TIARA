@@ -5,10 +5,48 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Tiara.App"
         mc:Ignorable="d"
-        Title="TIARA" Height="450" Width="800">
-    <Grid>
-        <TextBlock Text="skeleton"
-                   HorizontalAlignment="Center"
-                   VerticalAlignment="Center" />
-    </Grid>
+        Title="TIARA"
+        SizeToContent="WidthAndHeight"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen">
+    <DockPanel>
+        <ToolBarTray DockPanel.Dock="Top" IsLocked="True">
+            <ToolBar Band="1" BandIndex="1">
+                <Button Content="Restart" Click="OnRestartClick" />
+                <Button Content="Shuffle" Click="OnShuffleClick" />
+                <Separator />
+                <Button Content="Settings" IsEnabled="False"
+                        ToolTip="Settings arrive in Step 08" />
+                <Separator />
+                <TextBlock Text="Score:" VerticalAlignment="Center" Margin="4,0,4,0" />
+                <TextBlock x:Name="ScoreText" Text="0" VerticalAlignment="Center"
+                           FontWeight="Bold" MinWidth="48" />
+                <TextBlock Text="Combo:" VerticalAlignment="Center" Margin="12,0,4,0" />
+                <TextBlock x:Name="ComboText" Text="—" VerticalAlignment="Center"
+                           FontWeight="Bold" MinWidth="32" />
+            </ToolBar>
+        </ToolBarTray>
+        <Grid Margin="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <!-- Hosts the board; BoardControl sizes itself to boardSize * CellSize on render,
+                 and the window wraps that via SizeToContent. -->
+            <Border Grid.Column="0" Background="#22272F" CornerRadius="4" Padding="4">
+                <local:BoardControl x:Name="Board" />
+            </Border>
+            <GroupBox Grid.Column="1" Header="Words found" Margin="12,0,0,0" Width="170">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="WordsList" Margin="2">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Display}" Margin="0,1" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </GroupBox>
+        </Grid>
+    </DockPanel>
 </Window>

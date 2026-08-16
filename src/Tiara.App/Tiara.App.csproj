@@ -4,6 +4,14 @@
     <ProjectReference Include="..\Tiara.Core\Tiara.Core.csproj" />
   </ItemGroup>
 
+  <!-- Ship the repo's data/ folder under the output directory (LinkBase keeps the
+       "data\" prefix), so GameConfig.WordListPath ("data/words-10k.txt") resolves
+       next to the exe and the app-side config loader finds gameconfig.default.json. -->
+  <ItemGroup>
+    <None Include="..\..\data\**\*.*" LinkBase="data" CopyToOutputDirectory="PreserveNewest"
+          Exclude="..\..\data\.gitkeep" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
