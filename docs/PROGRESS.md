@@ -12,7 +12,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 04 | `04-WORD-FINDER.md` | `WordFinder` (1- & 2-segment paths, trie-pruned) | ✅ done | `93eb5f1` |
 | 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ✅ done | `e576718` |
 | 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ✅ done | `576ec70` |
-| 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ⬜ pending | — |
+| 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ✅ done | `a77e7dd` |
 | 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
@@ -51,3 +51,9 @@ Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠
 - Checkpoint verified by orchestrator: `dotnet build Tiara.sln` → 0 errors (XAML/BAML compiles); `dotnet test` → 93/93; data files confirmed in `bin/Debug/net8.0-windows/data/`.
 - Subagent also ran a temporary headless composition harness (deleted afterwards): real config + 10k trie + engine, one swap produced a 3-wave combo with 14 events — the exact event shape MainWindow consumes.
 - Notes: app-side loader named `AppConfigLoader` (ConfigStore already exists in Core); user config replaces shipped config wholesale (defaults are identical, so equivalent). Manual GUI checklist from the plan file remains to be exercised by a human at the end (step 08 final regression).
+
+### Step 07 — animations (commit `a77e7dd`)
+- `TileView` rewritten to transform-based positioning (TransformGroup [Translate, Scale], origin center): awaitable `MoveTo`/`FadeOut` (fade+shrink)/`DropIn` (from above board)/`SetCell`/`FastForward`; CubicEase EaseOut for falls, EaseInOut for swaps; Completed handlers detached and clocks stopped on finish — no leaks. New `AnimationPlayer`: sequential event playback (swap slides, parallel remove/fall/spawn waves, 60 ms gaps before combo waves and reverts, WaveStarted → combo indicator), `RequestSkip()` (click = fast-forward to final state), `Cancel()` (Restart path). `MainWindow.RunMove` now awaits playback under the input lock; board re-render only on Restart/Shuffle.
+- Checkpoint verified by orchestrator: `dotnet build` → 0 errors; `dotnet test` → 93/93 (Tiara.Core untouched).
+- Subagent's headless WPF harness (deleted after use) played 10 real moves incl. a 4-wave shuffle combo and the skip/cancel paths on a Dispatcher STA thread: after every move all 64 views converged to the engine's final board (id, cell, letter, opacity), no deadlocks.
+- Notes: added `SyncTileLetters` for Shuffle (letters change without events there); `BoardControl.Tiles/TileById` public read-only for external verification. Manual visual checklist from the plan file remains for human pass at the end.
