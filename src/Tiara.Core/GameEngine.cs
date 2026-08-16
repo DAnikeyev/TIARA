@@ -1,0 +1,350 @@
+namespace Tiara.Core;
+
+/// <summary>
+/// Drives the full move pipeline: swap → find words through the swapped cells →
+/// remove → gravity → spawn → re-find through every cell that moved or spawned,
+/// repeating while new words appear (combo waves). Each move returns its ordered
+/// event log for the UI to animate; the engine itself never waits on animations.
+/// </summary>
+/// <remarks>
+/// Board-generation retry lives here, not in <see cref="BoardGenerator"/>: the
+/// generator stays a pure (cfg, rng) → board function with no dictionary
+/// dependency, while the engine — which already owns the finder and config —
+/// regenerates up to <see cref="GameConfig.SpawnAttempts"/> boards until one has a
+/// valid swap, keeping the last attempt on exhaustion
+/// (see <see cref="GenerationAttemptsUsed"/>).
+/// </remarks>
+public sealed class GameEngine
+{
+    private readonly BoardGenerator _generator = new();
+
+    /// <summary>
+    /// Creates an engine and installs its first board. With <paramref name="initialBoard"/>
+    /// null the board is generated using the retry loop described on the class; an
+    /// injected board (tests, future save/restore) is used as-is, skipping generation
+    /// (recorded as <see cref="GenerationAttemptsUsed"/> = 0), and must have the
+    /// configured <see cref="GameConfig.BoardSize"/>.
+    /// </summary>
+    public GameEngine(GameConfig config, WordFinder finder, IRandom rng, Board? initialBoard = null)
+    {
+        Config = config ?? throw new ArgumentNullException(nameof(config));
+        Config.Validate();
+        Finder = finder ?? throw new ArgumentNullException(nameof(finder));
+        Rng = rng ?? throw new ArgumentNullException(nameof(rng));
+
+        if (initialBoard is null)
+        {
+            Board = GenerateBoard(out var attempts);
+            GenerationAttemptsUsed = attempts;
+        }
+        else
+        {
+            if (initialBoard.Size != Config.BoardSize)
+                throw new ArgumentException(
+                    $"The injected board is {initialBoard.Size}×{initialBoard.Size}, " +
+                    $"but the config requires BoardSize {Config.BoardSize}.",
+                    nameof(initialBoard));
+
+            Board = initialBoard;
+            GenerationAttemptsUsed = 0;
+        }
+    }
+
+    /// <summary>The live board (row 0 = top row); full whenever no move is in progress.</summary>
+    public Board Board { get; private set; }
+
+    /// <summary>The validated configuration this engine plays under.</summary>
+    public GameConfig Config { get; }
+
+    /// <summary>The word finder (trie + anchor-restricted search) used to score moves.</summary>
+    public WordFinder Finder { get; }
+
+    /// <summary>The random source for spawn letters and board (re)generation; keep it seeded for reproducible games.</summary>
+    public IRandom Rng { get; }
+
+    /// <summary>Cumulative score over all moves and shuffle auto-clears; reset by <see cref="Restart"/>.</summary>
+    public int Score { get; private set; }
+
+    /// <summary>
+    /// How many boards the last generation (constructor or <see cref="Restart"/> with no
+    /// injected board) drew. 1 means the first board already had a valid swap;
+    /// a value equal to <see cref="GameConfig.SpawnAttempts"/> means the retry budget was
+    /// exhausted and the installed board may have no valid swap at all — the UI can show
+    /// a hint from this. 0 when the board was injected instead of generated.
+    /// </summary>
+    public int GenerationAttemptsUsed { get; private set; }
+
+    /// <summary>
+    /// Plays one move. Returns the ordered event log:
+    /// <see cref="SwapApplied"/>; then, when a word formed, per wave
+    /// <see cref="WaveStarted"/> → <see cref="TilesRemoved"/> → <see cref="TilesFell"/> →
+    /// <see cref="TilesSpawned"/> repeated while new words appear; finally
+    /// <see cref="MoveFinished"/>. When the swap forms no word the log is
+    /// SwapApplied, SwapReverted, MoveFinished(success: false) and the board is
+    /// exactly as before.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">the swap is not a legal move
+    /// (not orthogonally adjacent, out of bounds or over an empty cell) — the board
+    /// is unchanged in that case and no events are produced.</exception>
+    public IReadOnlyList<IEngineEvent> TrySwap((int Row, int Col) a, (int Row, int Col) b)
+    {
+        if (!Board.CanSwap(a, b))
+            throw new InvalidOperationException(
+                $"Cannot swap ({a.Row},{a.Col}) with ({b.Row},{b.Col}) on the {Board.Size}×{Board.Size} board.");
+
+        var events = new List<IEngineEvent>();
+        var posA = new TilePos(a.Row, a.Col);
+        var posB = new TilePos(b.Row, b.Col);
+
+        Board.Swap(a, b);
+        events.Add(new SwapApplied(posA, posB));
+
+        // The cascade loop searches through the two swapped cells first — a new word
+        // cannot exist anywhere else, since nothing else changed.
+        var (wordsFormed, comboDepth) = RunCascade(events, new[] { a, b });
+
+        if (wordsFormed == 0)
+        {
+            Board.RevertSwap(a, b);
+            events.Add(new SwapReverted(posA, posB));
+            events.Add(new MoveFinished(new MoveResult(Success: false, WordsFormed: 0, ComboDepth: 0, Score: Score)));
+        }
+        else
+        {
+            events.Add(new MoveFinished(
+                new MoveResult(Success: true, WordsFormed: wordsFormed, ComboDepth: comboDepth, Score: Score)));
+        }
+
+        return events;
+    }
+
+    /// <summary>
+    /// Reassigns the board's letters randomly (letter multiset preserved) and then
+    /// runs the cascade loop from scratch — anchored at every cell — so any word the
+    /// shuffle accidentally laid down is cleared immediately, with its combos
+    /// counting into <see cref="Score"/>. Returns the cascade's event log; it ends
+    /// with <see cref="MoveFinished"/> whose Success is always true (the shuffle
+    /// itself cannot fail; WordsFormed counts the auto-cleared words, possibly 0).
+    /// </summary>
+    public IReadOnlyList<IEngineEvent> Shuffle()
+    {
+        var events = new List<IEngineEvent>();
+        _generator.Shuffle(Board, Rng);
+
+        // Every cell may have changed letters, so every cell is an anchor.
+        var allCells = new List<(int Row, int Col)>(Board.Size * Board.Size);
+        for (var row = 0; row < Board.Size; row++)
+        {
+            for (var col = 0; col < Board.Size; col++)
+                allCells.Add((row, col));
+        }
+
+        var (wordsFormed, comboDepth) = RunCascade(events, allCells);
+        events.Add(new MoveFinished(
+            new MoveResult(Success: true, WordsFormed: wordsFormed, ComboDepth: comboDepth, Score: Score)));
+        return events;
+    }
+
+    /// <summary>
+    /// Starts over: a freshly generated board (with the same valid-swap retry as the
+    /// constructor, updating <see cref="GenerationAttemptsUsed"/>) and the score
+    /// back to 0. Draws continue on the engine's <see cref="Rng"/>, so a seeded game
+    /// stays reproducible.
+    /// </summary>
+    public void Restart()
+    {
+        Board = GenerateBoard(out var attempts);
+        GenerationAttemptsUsed = attempts;
+        Score = 0;
+    }
+
+    /// <summary>
+    /// True when at least one legal swap on the current board forms a word (the UI
+    /// can use this to detect a dead board). Brute-forces every orthogonally
+    /// adjacent pair with the finder — cheap at N=8 (112 pairs) thanks to trie
+    /// pruning. The board is left untouched.
+    /// </summary>
+    public bool HasAnyValidSwap() => HasAnyValidSwap(Board);
+
+    /// <summary>
+    /// The cascade loop shared by <see cref="TrySwap"/> and <see cref="Shuffle"/>:
+    /// find words through <paramref name="anchors"/>; while any are found, remove
+    /// their tiles, apply gravity, spawn into the top gaps and re-anchor at every
+    /// cell that moved or spawned this wave. Wave scoring: each wave adds the sum of
+    /// its word lengths multiplied by (1 + wave index), so combos pay double, triple…
+    /// Returns (total words formed, combo depth = waves beyond the first).
+    /// </summary>
+    private (int WordsFormed, int ComboDepth) RunCascade(
+        List<IEngineEvent> events, IReadOnlyList<(int Row, int Col)> anchors)
+    {
+        var wave = 0;
+        var wordsFormed = 0;
+        var currentAnchors = anchors;
+
+        while (true)
+        {
+            var words = Finder.FindWords(Board, currentAnchors, Config.MinWordLength);
+            if (words.Count == 0)
+                break;
+
+            wordsFormed += words.Count;
+            events.Add(new WaveStarted(wave));
+            Score += words.Sum(w => w.Word.Length) * (1 + wave);
+
+            events.Add(RemoveWords(words));
+            var fell = ApplyGravity();
+            events.Add(fell);
+            var spawned = SpawnTiles();
+            events.Add(spawned);
+
+            // Only cells that just changed can host a new word.
+            var nextAnchors = new List<(int Row, int Col)>(fell.Moves.Count + spawned.Tiles.Count);
+            nextAnchors.AddRange(fell.Moves.Select(m => (m.ToRow, m.Col)));
+            nextAnchors.AddRange(spawned.Tiles.Select(s => (s.Row, s.Col)));
+            currentAnchors = nextAnchors;
+
+            wave++;
+        }
+
+        return (wordsFormed, wave - 1);
+    }
+
+    /// <summary>
+    /// Nulls every cell of every found word (overlapping words union: each cell is
+    /// removed once, credited to the first word that covers it) and returns the
+    /// removal event, tiles in word-discovery order.
+    /// </summary>
+    private TilesRemoved RemoveWords(IReadOnlyList<FoundWord> words)
+    {
+        var removed = new List<RemovedTile>();
+        var seen = new HashSet<(int Row, int Col)>();
+
+        foreach (var word in words)
+        {
+            foreach (var (row, col) in word.Path)
+            {
+                if (!seen.Add((row, col)))
+                    continue;
+
+                // The finder only walks non-empty cells, so the tile is there.
+                var tile = Board[row, col]!;
+                removed.Add(new RemovedTile(tile.Id, word.Word, new TilePos(row, col)));
+            }
+        }
+
+        foreach (var tile in removed)
+            Board[tile.Pos.Row, tile.Pos.Col] = null;
+
+        return new TilesRemoved(removed);
+    }
+
+    /// <summary>
+    /// Gravity: per column, non-null tiles compact downward preserving their order;
+    /// the emptied cells form a null prefix at the top for <see cref="SpawnTiles"/>.
+    /// Returns one <see cref="FallMove"/> per tile that actually changed rows.
+    /// </summary>
+    private TilesFell ApplyGravity()
+    {
+        var moves = new List<FallMove>();
+
+        for (var col = 0; col < Board.Size; col++)
+        {
+            var writeRow = Board.Size - 1; // bottom-most free destination
+            for (var row = Board.Size - 1; row >= 0; row--)
+            {
+                if (Board[row, col] is not { } tile)
+                    continue;
+
+                if (row != writeRow)
+                {
+                    Board[writeRow, col] = tile;
+                    Board[row, col] = null;
+                    moves.Add(new FallMove(tile.Id, FromRow: row, ToRow: writeRow, Col: col));
+                }
+
+                writeRow--;
+            }
+        }
+
+        return new TilesFell(moves);
+    }
+
+    /// <summary>
+    /// Fills each column's top gaps with fresh tiles (ids from <see cref="Board.NextTileId"/>,
+    /// letters drawn from <see cref="GameConfig.Letters"/>), column 0 → N-1, top → bottom.
+    /// Must run after <see cref="ApplyGravity"/> (nulls are then exactly the top gaps).
+    /// </summary>
+    private TilesSpawned SpawnTiles()
+    {
+        var spawned = new List<SpawnedTile>();
+        var letters = Config.Letters;
+
+        for (var col = 0; col < Board.Size; col++)
+        {
+            for (var row = 0; row < Board.Size && Board[row, col] is null; row++)
+            {
+                var tile = new Tile(Board.NextTileId++, letters[Rng.Next(letters.Length)]);
+                Board[row, col] = tile;
+                spawned.Add(new SpawnedTile(tile.Id, tile.Letter, Row: row, Col: col));
+            }
+        }
+
+        return new TilesSpawned(spawned);
+    }
+
+    /// <summary>
+    /// Generates boards until one has a valid swap, at most
+    /// <see cref="GameConfig.SpawnAttempts"/> attempts (always at least one, even for
+    /// a budget of 0 or less — the engine needs a board). Reports the number of
+    /// attempts used; on exhaustion the last board is returned as-is.
+    /// </summary>
+    private Board GenerateBoard(out int attemptsUsed)
+    {
+        var attempts = Math.Max(1, Config.SpawnAttempts);
+        var board = _generator.Generate(Config, Rng);
+        attemptsUsed = 1;
+
+        while (attemptsUsed < attempts && !HasAnyValidSwap(board))
+        {
+            board = _generator.Generate(Config, Rng);
+            attemptsUsed++;
+        }
+
+        return board;
+    }
+
+    /// <summary>Board-parameterized form of <see cref="HasAnyValidSwap"/>, usable on candidates not yet installed.</summary>
+    private bool HasAnyValidSwap(Board board)
+    {
+        for (var row = 0; row < board.Size; row++)
+        {
+            for (var col = 0; col < board.Size; col++)
+            {
+                if (col + 1 < board.Size && WouldCreateWord(board, (row, col), (row, col + 1)))
+                    return true;
+
+                if (row + 1 < board.Size && WouldCreateWord(board, (row, col), (row + 1, col)))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Swaps, searches through both cells, swaps back; the board is restored even if the search throws.</summary>
+    private bool WouldCreateWord(Board board, (int Row, int Col) a, (int Row, int Col) b)
+    {
+        if (!board.CanSwap(a, b))
+            return false;
+
+        board.Swap(a, b);
+        try
+        {
+            return Finder.FindWords(board, new[] { a, b }, Config.MinWordLength).Count > 0;
+        }
+        finally
+        {
+            board.RevertSwap(a, b);
+        }
+    }
+}
