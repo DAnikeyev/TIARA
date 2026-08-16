@@ -8,10 +8,11 @@ namespace Tiara.App;
 /// <summary>
 /// The game window: toolbar (Restart / Shuffle / Settings placeholder / score /
 /// combo), the <see cref="BoardControl"/>, and the list of words found so far.
-/// Orchestrates the engine: every player swap and every shuffle runs through
-/// <see cref="RunMove"/>, which holds the input lock for the duration (Step 07 will
-/// stretch that across animated playback) and then feeds the move's event log to
-/// <see cref="ProcessMoveEvents"/> — the instant, animation-free processor of Step 06.
+/// Every player swap and every shuffle runs through <see cref="RunMove"/>, which
+/// holds the input lock while the move's event log plays as an animation
+/// (<see cref="AnimationPlayer.PlayAsync"/>) — words join the side list as their
+/// removal waves animate, the combo indicator ticks up per wave, and score/combo
+/// settle when <see cref="MoveFinished"/> plays. All awaits are on the UI thread.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -27,6 +28,10 @@ public partial class MainWindow : Window
 
         WordsList.ItemsSource = _words;
         Board.SwapRequested += OnSwapRequested;
+        Board.Player.Timings = _engine.Config.AnimationMs;
+        Board.Player.WordFormed += OnWordFormed;
+        Board.Player.WaveChanged += OnWaveChanged;
+        Board.Player.MoveCompleted += OnMoveCompleted;
         Board.RenderBoard(_engine.Board);
         UpdateStatusBar(_engine.Score, comboDepth: 0);
     }
@@ -36,6 +41,9 @@ public partial class MainWindow : Window
 
     private void OnRestartClick(object sender, RoutedEventArgs e)
     {
+        // Abort any in-flight playback first: the loop exits without touching the
+        // canvas again, and the fresh render below becomes the only visual truth.
+        Board.Player.Cancel();
         _engine.Restart();
         _words.Clear();
         Board.RenderBoard(_engine.Board);
@@ -43,14 +51,23 @@ public partial class MainWindow : Window
     }
 
     private void OnShuffleClick(object sender, RoutedEventArgs e) =>
-        RunMove(_engine.Shuffle); // shuffle can auto-clear words; same pipeline as a swap
+        RunMove(() =>
+        {
+            // Shuffle keeps tile ids/positions but re-deal the letters in place, and its
+            // event log (the auto-clear cascade) says nothing about them — so the views
+            // adopt the new letters before the cascade plays.
+            var events = _engine.Shuffle();
+            Board.SyncTileLetters(_engine.Board);
+            return events;
+        });
 
     /// <summary>
-    /// Runs one engine call under the input lock and instantly processes its event
-    /// log. The flag is the Step 07 hand-off: an animation player will keep the lock
-    /// held across the animated playback instead of just this synchronous call.
+    /// Runs one engine call and plays its event log as an animation, holding the
+    /// input lock for the whole playback. Re-entry (rapid clicks, Shuffle during a
+    /// move) returns immediately; the board routes clicks while locked to the
+    /// player's skip, which finishes the move instantly.
     /// </summary>
-    private void RunMove(Func<IReadOnlyList<IEngineEvent>> play)
+    private async void RunMove(Func<IReadOnlyList<IEngineEvent>> play)
     {
         if (_isProcessingMove)
             return;
@@ -59,7 +76,7 @@ public partial class MainWindow : Window
         Board.IsInputLocked = true;
         try
         {
-            ProcessMoveEvents(play());
+            await Board.Player.PlayAsync(play());
         }
         finally
         {
@@ -68,38 +85,16 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Instant (Step 06) processing of a move's event log: one pass collects the
-    /// found words (word text + wave index, from <see cref="WaveStarted"/> /
-    /// <see cref="TilesRemoved"/>) into the side list and updates the score / combo
-    /// display from <see cref="MoveFinished"/>; then the board snaps to the engine's
-    /// final state. Step 07 replaces the final snap with sequenced per-event
-    /// animations driven by this same log.
-    /// </summary>
-    private void ProcessMoveEvents(IReadOnlyList<IEngineEvent> events)
-    {
-        var wave = 0;
-        foreach (var evt in events)
-        {
-            switch (evt)
-            {
-                case WaveStarted started:
-                    wave = started.Index; // index of the wave the next removals belong to (0-based)
-                    break;
-                case TilesRemoved removed:
-                    // Every tile of a word carries that word; distinct keeps one entry
-                    // per word in discovery order (overlapping words may co-exist).
-                    foreach (var word in removed.Tiles.Select(t => t.Word).Distinct())
-                        _words.Add(new WordEntry(word, wave));
-                    break;
-                case MoveFinished finished:
-                    UpdateStatusBar(finished.Result.Score, finished.Result.ComboDepth);
-                    break;
-            }
-        }
+    private void OnWordFormed(string word, int wave) => _words.Add(new WordEntry(word, wave));
 
-        Board.ApplyMoveEvents(events, _engine.Board);
+    private void OnWaveChanged(int wave)
+    {
+        // Wave 0 is the move's first match — no combo yet; wave 1+ deserves the "×N" flash.
+        if (wave > 0)
+            ComboText.Text = $"×{wave + 1}";
     }
+
+    private void OnMoveCompleted(MoveResult result) => UpdateStatusBar(result.Score, result.ComboDepth);
 
     /// <summary>Refreshes the score and the combo indicator (×N for multi-wave moves, "—" otherwise).</summary>
     private void UpdateStatusBar(int score, int comboDepth)

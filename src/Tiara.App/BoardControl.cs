@@ -8,18 +8,19 @@ namespace Tiara.App;
 
 /// <summary>
 /// The board surface: renders one <see cref="TileView"/> per tile of a
-/// <see cref="Core.Board"/> at (col*CellSize, row*CellSize) — kept in a dictionary
-/// keyed by tile id — and translates mouse input into <see cref="SwapRequested"/>.
-/// Selection rules: same tile deselects; an orthogonally adjacent tile swaps; any
-/// other tile moves the selection. Dragging (press, move onto a neighbor, release)
-/// swaps in one gesture.
+/// <see cref="Core.Board"/> — kept in a dictionary keyed by tile id — and translates
+/// mouse input into <see cref="SwapRequested"/>. Selection rules: same tile
+/// deselects; an orthogonally adjacent tile swaps; any other tile moves the
+/// selection. Dragging (press, move onto a neighbor, release) swaps in one gesture.
 /// </summary>
 /// <remarks>
-/// Step 06 is the instant, animation-free shell: <see cref="ApplyMoveEvents"/>
-/// re-renders the engine's final board in one snap. Step 07's animation player will
-/// take over that method and consume the event log wave by wave;
-/// <see cref="IsInputLocked"/> (set by the window around every engine call) is the
-/// hook that keeps input dead while a move is being processed.
+/// Since Step 07 the board is only fully re-rendered on Restart/Shuffle/settings
+/// changes (<see cref="RenderBoard"/>); during a move the <see cref="Player"/>
+/// (<see cref="AnimationPlayer"/>) is the source of truth — it moves, fades, adds
+/// and removes tile views per the engine's event log. While it plays,
+/// <see cref="IsInputLocked"/> is held; a click while locked is routed to
+/// <see cref="AnimationPlayer.RequestSkip"/> instead of being silently dropped, so
+/// impatient players can fast-forward a move.
 /// </remarks>
 public sealed class BoardControl : Canvas
 {
@@ -31,7 +32,10 @@ public sealed class BoardControl : Canvas
     /// <summary>The player asked for a swap of two orthogonally adjacent cells.</summary>
     public event EventHandler<SwapRequestedEventArgs>? SwapRequested;
 
-    /// <summary>While true all mouse input is ignored — the window holds this around engine calls (groundwork for Step 07's timed playback).</summary>
+    /// <summary>The player that animates engine event logs on this board.</summary>
+    public AnimationPlayer Player { get; }
+
+    /// <summary>While true board input is reduced to skip-clicks — the window holds this around animated playback.</summary>
     public bool IsInputLocked { get; set; }
 
     public BoardControl()
@@ -40,12 +44,15 @@ public sealed class BoardControl : Canvas
         background.Freeze();
         Background = background; // also makes the whole surface hit-testable, gaps included
         ClipToBounds = true;
+        Player = new AnimationPlayer(this);
     }
 
     /// <summary>
     /// Full re-render: one <see cref="TileView"/> per non-empty cell at its cell
-    /// position, a fresh (empty) selection, and the canvas sized to the board.
-    /// Idempotent — the instant playback path simply calls it again.
+    /// position (translate transform — canvas offsets stay 0), a fresh (empty)
+    /// selection, and the canvas sized to the board. Only called when the board is
+    /// replaced wholesale (start, restart, shuffle, settings change) — never after a
+    /// move, which the animation player plays through instead.
     /// </summary>
     public void RenderBoard(Board board)
     {
@@ -63,33 +70,84 @@ public sealed class BoardControl : Canvas
         foreach (var (row, col, tile) in board.Cells)
         {
             var view = new TileView(tile.Id, tile.Letter);
-            var origin = TileView.PositionOf(row, col);
-            SetLeft(view, origin.X);
-            SetTop(view, origin.Y);
+            SetLeft(view, 0);
+            SetTop(view, 0);
+            view.SetCell(row, col);
             _tilesById[tile.Id] = view;
             Children.Add(view);
         }
     }
 
-    /// <summary>
-    /// Instant playback (Step 06): the engine's board already reflects the entire
-    /// event log when this is called, so a single full re-render "plays" the whole
-    /// move. Step 07's animation player will replace the body — same entry point,
-    /// walking <paramref name="events"/> in order instead of snapping.
-    /// </summary>
-    public void ApplyMoveEvents(IReadOnlyList<IEngineEvent> events, Board finalBoard)
-    {
-        _ = events; // unused in instant mode; the parameter is the Step 07 hand-off point
-        RenderBoard(finalBoard);
-    }
-
     /// <summary>Clears the selection highlight (after moves, restarts, shuffles).</summary>
     public void ClearSelection() => SetSelection(null);
+
+    /// <summary>
+    /// Adopts letter changes the engine made in place — only a shuffle does this
+    /// (ids and positions survive, letters are re-dealt). The shuffle's event log
+    /// carries no letter information, so the window calls this between
+    /// <see cref="GameEngine.Shuffle"/> and playing the log: live views show their
+    /// possibly-new letters, then the auto-clear cascade animates on top.
+    /// </summary>
+    public void SyncTileLetters(Board board)
+    {
+        ArgumentNullException.ThrowIfNull(board);
+
+        var lettersById = board.Cells.ToDictionary(cell => cell.Tile.Id, cell => cell.Tile.Letter);
+        foreach (var view in _tilesById.Values)
+        {
+            if (lettersById.TryGetValue(view.TileId, out var letter) && letter != view.Letter)
+                view.SetLetter(letter);
+        }
+    }
+
+    /// <summary>The view of a tile id, or null when no such tile is on the board (already removed / not spawned).</summary>
+    public TileView? TileById(int tileId) => _tilesById.TryGetValue(tileId, out var view) ? view : null;
+
+    /// <summary>Snapshot of all live tile views (assertions, fast-forwarding a whole board).</summary>
+    public IReadOnlyList<TileView> Tiles => _tilesById.Values.ToList();
+
+    /// <summary>The view currently occupying a cell — swaps find their two tiles by their pre-move cells.</summary>
+    internal TileView? TileAt(int row, int col)
+    {
+        foreach (var view in _tilesById.Values)
+        {
+            if (view.Row == row && view.Col == col)
+                return view;
+        }
+
+        return null;
+    }
+
+    /// <summary>Creates a spawned tile's view already placed at (row, col) and tracked by id.</summary>
+    internal TileView CreateTile(int tileId, char letter, int row, int col)
+    {
+        var view = new TileView(tileId, letter);
+        SetLeft(view, 0);
+        SetTop(view, 0);
+        view.SetCell(row, col);
+        _tilesById[tileId] = view;
+        Children.Add(view);
+        return view;
+    }
+
+    /// <summary>Takes a removed tile's view off the canvas and out of the id dictionary; no-op for unknown ids.</summary>
+    internal void RemoveTile(int tileId)
+    {
+        if (_tilesById.Remove(tileId, out var view))
+            Children.Remove(view);
+    }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (IsInputLocked || CellFromPoint(e.GetPosition(this)) is not { } cell)
+        if (IsInputLocked)
+        {
+            // A click anywhere mid-animation fast-forwards the move instead of selecting.
+            Player.RequestSkip();
+            return;
+        }
+
+        if (CellFromPoint(e.GetPosition(this)) is not { } cell)
             return;
 
         if (_selected is { } selected)
