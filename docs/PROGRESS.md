@@ -7,7 +7,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | Step | Plan file | Deliverable | Status | Commit |
 |------|-----------|-------------|--------|--------|
 | 01 | `01-SOLUTION-SKELETON.md` | Solution, 3 projects, CI-runnable build | ✅ done | `27e1d8d` |
-| 02 | `02-DATA-AND-CONFIG.md` | Word lists, `GameConfig`, `ConfigStore`, `Trie` | ⬜ pending | — |
+| 02 | `02-DATA-AND-CONFIG.md` | Word lists, `GameConfig`, `ConfigStore`, `Trie` | ⚠️ done with notes | `cc4da82` |
 | 03 | `03-BOARD-AND-SWAP.md` | `Board`, `Tile`, swap/revert, seeded generation | ⬜ pending | — |
 | 04 | `04-WORD-FINDER.md` | `WordFinder` (1- & 2-segment paths, trie-pruned) | ⬜ pending | — |
 | 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ⬜ pending | — |
@@ -23,3 +23,9 @@ Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠
 - Created `Tiara.sln` with `src/Tiara.Core` (net8.0 classlib), `src/Tiara.App` (net8.0-windows WPF, refs Core), `src/Tiara.Tests` (xUnit, refs Core); placeholder `VersionInfo`, MainWindow titled "TIARA", `Skeleton_Test`; `data/` + `tools/` with `.gitkeep`; README build/run section.
 - Checkpoint verified by orchestrator: `dotnet build Tiara.sln` → 0 warnings, 0 errors; `dotnet test` → 1/1 passed.
 - Notes: added repo-root `NuGet.config` (clears a broken machine-level source, pins nuget.org); classic `.sln` format enforced (SDK 10 defaults to `.slnx`); no `global.json` needed.
+
+### Step 02 — data, config, trie (commit `cc4da82`)
+- `data/words-full.txt` (370,105 lines, dwyl words_alpha) and `data/words-10k.txt` (9,344 lines, google-10000-usa ∩ full list) committed; `tools/make-wordlist.ps1` regenerates the 10k list byte-identically; `data/gameconfig.default.json` matches defaults (test-verified).
+- `GameConfig`/`AnimationTimings` records + `Validate()` + `ConfigException`; `ConfigStore` Load/Save via System.Text.Json (missing file → defaults); `Trie` (dedupe, TryWalk, Count, MaxDepth, Words); `DictionaryService` (normalize/skip non a–z).
+- Checkpoint verified by orchestrator: `dotnet test` → 28/28 passed; word counts and `git ls-files data/` confirmed.
+- Notes: 10k list is 9,344 lines — 656 google-10000 entries (ebay, dvd, …) are absent from words_alpha; filter logic verified correct. `ConfigStore` placed in Tiara.Core (step task + tests require it there; stays UI-free). Trie lowercases input; TryWalk is case-insensitive so the finder can walk uppercase board letters directly.
