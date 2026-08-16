@@ -11,7 +11,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 03 | `03-BOARD-AND-SWAP.md` | `Board`, `Tile`, swap/revert, seeded generation | ✅ done | `efca73b` |
 | 04 | `04-WORD-FINDER.md` | `WordFinder` (1- & 2-segment paths, trie-pruned) | ✅ done | `93eb5f1` |
 | 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ✅ done | `e576718` |
-| 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ⬜ pending | — |
+| 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ✅ done | `576ec70` |
 | 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ⬜ pending | — |
 | 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ⬜ pending | — |
 
@@ -45,3 +45,9 @@ Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠
 - 16 new test cases incl. deterministic combo via scripted spawn RNG, tile-id invariants, score arithmetic, and the 200-board × 50-swap random regression against the real 10k trie.
 - Checkpoint verified by orchestrator: `dotnet test` → 93/93 passed (~6 s total suite).
 - Notes: event list typed `IReadOnlyList<IEngineEvent>` (plan sketch said object); generation solvability retry lives in GameEngine (keeps BoardGenerator dictionary-free), exhaustion surfaced via `GenerationAttemptsUsed`; ComboDepth = waves − 1; empty TilesFell/TilesSpawned still emitted for uniform wave shape.
+
+### Step 06 — UI shell (commit `576ec70`)
+- Tiara.App: `AppConfigLoader` (shipped `data/gameconfig.default.json` + `%AppData%/Tiara/config.json` override, word-list path resolution), `App.OnStartup` composition root (config → DictionaryService → WordFinder → GameEngine → MainWindow) with MessageBox error surfacing, `MainWindow` (toolbar Restart/Shuffle/Settings-placeholder, score + combo, words side list), `BoardControl` (Canvas, RenderBoard, Dictionary<tileId, TileView>, click + drag selection/swaps, input lock), `TileView` (rounded Border+TextBlock, selected state, id in Tag). csproj copies `data/*` to output.
+- Checkpoint verified by orchestrator: `dotnet build Tiara.sln` → 0 errors (XAML/BAML compiles); `dotnet test` → 93/93; data files confirmed in `bin/Debug/net8.0-windows/data/`.
+- Subagent also ran a temporary headless composition harness (deleted afterwards): real config + 10k trie + engine, one swap produced a 3-wave combo with 14 events — the exact event shape MainWindow consumes.
+- Notes: app-side loader named `AppConfigLoader` (ConfigStore already exists in Core); user config replaces shipped config wholesale (defaults are identical, so equivalent). Manual GUI checklist from the plan file remains to be exercised by a human at the end (step 08 final regression).
