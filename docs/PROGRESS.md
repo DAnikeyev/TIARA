@@ -10,7 +10,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 02 | `02-DATA-AND-CONFIG.md` | Word lists, `GameConfig`, `ConfigStore`, `Trie` | ⚠️ done with notes | `cc4da82` |
 | 03 | `03-BOARD-AND-SWAP.md` | `Board`, `Tile`, swap/revert, seeded generation | ✅ done | `efca73b` |
 | 04 | `04-WORD-FINDER.md` | `WordFinder` (1- & 2-segment paths, trie-pruned) | ✅ done | `93eb5f1` |
-| 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ⬜ pending | — |
+| 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ✅ done | `e576718` |
 | 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ⬜ pending | — |
 | 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ⬜ pending | — |
 | 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ⬜ pending | — |
@@ -39,3 +39,9 @@ Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠
 - `WordFinder(Trie)` with `FindWords(Board, anchors, minLength)`; 8-direction DFS with trie pruning at every step, one optional bend, path length capped at `Trie.MaxDepth`, anchor-hit counter keeps only words whose path contains an anchor. 14 new tests incl. straight/vertical/diagonal words, L-shape accepted / double-bend rejected, mid-extension endings, anchor-mid-word, Q-board pruning, and a perf smoke test (112 adjacent-swap anchor searches on a random 8×8 with the 10k trie: ~123 ms incl. dictionary load, budget 500 ms).
 - Checkpoint verified by orchestrator: `dotnet test` → 77/77 passed.
 - Notes: each word+path is generated exactly once by construction (start cell + step directions determine the path), so no explicit dedup set is needed; finder is reentrant (DFS state in a nested Search class).
+
+### Step 05 — engine cascade (commit `e576718`)
+- `EngineEvents.cs`: `IEngineEvent` marker + `TilePos` + all event/payload records (SwapApplied, SwapReverted, WaveStarted, TilesRemoved, TilesFell, TilesSpawned, MoveFinished/MoveResult). `GameEngine.cs`: TrySwap pipeline (validate → swap → anchored find → cascade waves with union-removal, per-column gravity, top-gap spawn, score Σ len×(1+wave)), failed-swap revert path, Restart/Shuffle (shuffle auto-runs the cascade), HasAnyValidSwap brute force.
+- 16 new test cases incl. deterministic combo via scripted spawn RNG, tile-id invariants, score arithmetic, and the 200-board × 50-swap random regression against the real 10k trie.
+- Checkpoint verified by orchestrator: `dotnet test` → 93/93 passed (~6 s total suite).
+- Notes: event list typed `IReadOnlyList<IEngineEvent>` (plan sketch said object); generation solvability retry lives in GameEngine (keeps BoardGenerator dictionary-free), exhaustion surfaced via `GenerationAttemptsUsed`; ComboDepth = waves − 1; empty TilesFell/TilesSpawned still emitted for uniform wave shape.
