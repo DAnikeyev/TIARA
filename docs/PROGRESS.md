@@ -9,7 +9,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 01 | `01-SOLUTION-SKELETON.md` | Solution, 3 projects, CI-runnable build | ✅ done | `27e1d8d` |
 | 02 | `02-DATA-AND-CONFIG.md` | Word lists, `GameConfig`, `ConfigStore`, `Trie` | ⚠️ done with notes | `cc4da82` |
 | 03 | `03-BOARD-AND-SWAP.md` | `Board`, `Tile`, swap/revert, seeded generation | ✅ done | `efca73b` |
-| 04 | `04-WORD-FINDER.md` | `WordFinder` (1- & 2-segment paths, trie-pruned) | ⬜ pending | — |
+| 04 | `04-WORD-FINDER.md` | `WordFinder` (1- & 2-segment paths, trie-pruned) | ✅ done | `93eb5f1` |
 | 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ⬜ pending | — |
 | 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ⬜ pending | — |
 | 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ⬜ pending | — |
@@ -34,3 +34,8 @@ Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠
 - `Tile` record (Id + Letter); `Board` (indexer, Cells, NextTileId, CanSwap, Swap/RevertSwap, Clone, EqualsContent); `IRandom` + `StandardRandom`; `BoardGenerator.Generate` (weighted letters, ids 0..N²-1) and `Shuffle` (Fisher–Yates, keeps multiset/ids).
 - Checkpoint verified by orchestrator: `dotnet test` → 63/63 passed (35 new).
 - Notes: content equality via `EqualsContent(Board)` (mutable container keeps reference Equals); weighted sampling = uniform roll over the Letters string; `Generate` validates config first; board indexer exposes a setter for later gravity/spawn steps.
+
+### Step 04 — word finder (commit `93eb5f1`)
+- `WordFinder(Trie)` with `FindWords(Board, anchors, minLength)`; 8-direction DFS with trie pruning at every step, one optional bend, path length capped at `Trie.MaxDepth`, anchor-hit counter keeps only words whose path contains an anchor. 14 new tests incl. straight/vertical/diagonal words, L-shape accepted / double-bend rejected, mid-extension endings, anchor-mid-word, Q-board pruning, and a perf smoke test (112 adjacent-swap anchor searches on a random 8×8 with the 10k trie: ~123 ms incl. dictionary load, budget 500 ms).
+- Checkpoint verified by orchestrator: `dotnet test` → 77/77 passed.
+- Notes: each word+path is generated exactly once by construction (start cell + step directions determine the path), so no explicit dedup set is needed; finder is reentrant (DFS state in a nested Search class).
