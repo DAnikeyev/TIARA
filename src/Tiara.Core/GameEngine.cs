@@ -167,6 +167,32 @@ public sealed class GameEngine
     public bool HasAnyValidSwap() => HasAnyValidSwap(Board);
 
     /// <summary>
+    /// The first adjacent pair whose swap forms a word — the Hint command's answer.
+    /// Scans in the same deterministic order as <see cref="HasAnyValidSwap(Board)"/>
+    /// (row-major; at each cell the right neighbor is tried before the down
+    /// neighbor), so the answer is stable for a given board; returns null when the
+    /// board is dead. Like <see cref="HasAnyValidSwap"/> this never mutates the
+    /// board — each candidate swap happens (and is reverted) inside
+    /// <see cref="WouldCreateWord"/>.
+    /// </summary>
+    public ((int Row, int Col) A, (int Row, int Col) B)? FindAnyValidSwap()
+    {
+        for (var row = 0; row < Board.Size; row++)
+        {
+            for (var col = 0; col < Board.Size; col++)
+            {
+                if (col + 1 < Board.Size && WouldCreateWord(Board, (row, col), (row, col + 1)))
+                    return ((row, col), (row, col + 1));
+
+                if (row + 1 < Board.Size && WouldCreateWord(Board, (row, col), (row + 1, col)))
+                    return ((row, col), (row + 1, col));
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The cascade loop shared by <see cref="TrySwap"/> and <see cref="Shuffle"/>:
     /// find words through <paramref name="anchors"/>; while any are found, remove
     /// their tiles, apply gravity, spawn into the top gaps and re-anchor at every

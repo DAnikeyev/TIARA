@@ -308,6 +308,70 @@ public class GameEngineTests
         Assert.False(engine.HasAnyValidSwap());
     }
 
+    // ---- FindAnyValidSwap -------------------------------------------------------
+
+    [Fact]
+    public void FindAnyValidSwap_ReturnedPairFormsAWordWithoutMutatingTheBoard()
+    {
+        // WordWaitingBoard's only valid swap is the R at (2,1) dropping into (3,1)
+        // to complete CRANE — and the row-major scan reaches exactly that pair.
+        var board = WordWaitingBoard();
+        var engine = EngineOver(board, "Q", new StandardRandom(1), "crane");
+        var before = board.Clone();
+
+        var found = engine.FindAnyValidSwap();
+        Assert.NotNull(found);
+        var swap = found.Value;
+        Assert.Equal(((2, 1), (3, 1)), swap);
+
+        // The reported pair really forms a word: played on a twin engine over a
+        // clone, the same swap must succeed with words cleared.
+        var twin = EngineOver(board.Clone(), "Q", new StandardRandom(1), "crane");
+        var finished = (MoveFinished)twin.TrySwap(swap.A, swap.B).Last(e => e is MoveFinished);
+        Assert.True(finished.Result.Success);
+        Assert.True(finished.Result.WordsFormed > 0);
+
+        // And the search itself left the original board untouched.
+        Assert.True(board.EqualsContent(before));
+        Assert.Equal(0, engine.Score);
+    }
+
+    [Fact]
+    public void FindAnyValidSwap_DeadBoard_ReturnsNull()
+    {
+        var engine = EngineOver(FromRows("QQQQQ", "QQQQQ", "QQQQQ", "QQQQQ", "QQQQQ"),
+            "Q", new StandardRandom(1), "crane");
+
+        Assert.Null(engine.FindAnyValidSwap());
+    }
+
+    [Fact]
+    public void FindAnyValidSwap_MultipleOptions_PicksRowMajorRightFirst()
+    {
+        // (0,0) can complete a word in BOTH directions: right-swap gives STARE on
+        // row 0, down-swap gives CTOYS in column 0 (both in the tiny dictionary,
+        // proven by the twin plays below). The scan must report the right-neighbor
+        // pair of the first cell, not the down one.
+        var board = FromRows(
+            "TSARE",
+            "CQQQQ",
+            "OQQQQ",
+            "YQQQQ",
+            "SQQQQ");
+        var engine = EngineOver(board, "Q", new StandardRandom(1), "stare", "ctoys");
+
+        Assert.Equal(((0, 0), (0, 1)), engine.FindAnyValidSwap());
+
+        // Both candidates were genuinely valid — the choice was the order, not luck.
+        var rightTwin = EngineOver(board.Clone(), "Q", new StandardRandom(1), "stare", "ctoys");
+        var rightPlay = (MoveFinished)rightTwin.TrySwap((0, 0), (0, 1)).Last(e => e is MoveFinished);
+        Assert.True(rightPlay.Result.Success);
+
+        var downTwin = EngineOver(board.Clone(), "Q", new StandardRandom(1), "stare", "ctoys");
+        var downPlay = (MoveFinished)downTwin.TrySwap((0, 0), (1, 0)).Last(e => e is MoveFinished);
+        Assert.True(downPlay.Result.Success);
+    }
+
     // ---- generation retry -------------------------------------------------------
 
     [Fact]

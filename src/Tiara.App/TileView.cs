@@ -40,6 +40,12 @@ namespace Tiara.App;
 /// shared <see cref="PendingAnimation"/> class, which the floating
 /// <see cref="PopupLabel"/> overlays use as well.
 /// </remarks>
+/// <remarks>
+/// Step 12 reuses that glow for the hint flash (<see cref="HintPulse"/>): a run of
+/// glow pulses on a tile that survives — so unlike a removal glow, the resting
+/// visual is restored afterwards. Each pulse is delay-bounded, so a removal
+/// restarting the glow clocks mid-hint cannot strand the loop.
+/// </remarks>
 public sealed class TileView : Border
 {
     /// <summary>Edge length of one board cell in pixels; tiles fill it minus the gap.</summary>
@@ -64,6 +70,15 @@ public sealed class TileView : Border
 
     /// <summary>Peak of the one-shot removal glow pulse (1 → 1.12 → 1 over <see cref="GlowMs"/>).</summary>
     private const double GlowPeak = 1.12;
+
+    /// <summary>
+    /// Grace margin over one hint pulse's duration before the fallback delay wins
+    /// the <see cref="Task.WhenAny"/> race in <see cref="HintPulse"/> — enough to
+    /// absorb scheduler jitter for an animation that completes on time, small enough
+    /// that a stranded pulse (its clock replaced by a removal glow) unblocks the
+    /// hint loop quickly.
+    /// </summary>
+    private const int HintPulseGraceMs = 80;
 
     /// <summary>Easing for swap slides (and reverts): smooth in, smooth out.</summary>
     public static readonly IEasingFunction SwapEase = new CubicEase { EasingMode = EasingMode.EaseInOut };
@@ -166,6 +181,12 @@ public sealed class TileView : Border
 
     /// <summary>Whether the mouse currently hovers the tile (visual hint only — never overrides selection).</summary>
     public bool IsHovered { get; private set; }
+
+    /// <summary>
+    /// Total glow pulses started on this view (Step 12) — read-only diagnostics so
+    /// tooling can assert exactly which tiles a hint flashed; never read by the app.
+    /// </summary>
+    public int GlowPulses { get; private set; }
 
     /// <summary>True while any animation is still running on this view (assertions, fast-forward checks).</summary>
     public bool HasPendingAnimations => _pending.Count > 0;
@@ -326,6 +347,7 @@ public sealed class TileView : Border
         Background = GlowFill;
         BorderBrush = GlowBorder;
         BorderThickness = new Thickness(2.5);
+        GlowPulses++;
 
         if (durationMs <= 0)
             return Task.CompletedTask;
@@ -350,6 +372,23 @@ public sealed class TileView : Border
         animation.KeyFrames.Add(new EasingDoubleKeyFrame(
             1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), GlowEase));
         return animation;
+    }
+
+    /// <summary>
+    /// The hint flash (Step 12): <paramref name="pulses"/> glow pulses back to back,
+    /// then the resting visual is restored — unlike a removal glow the tile survives
+    /// the flash, so its selection/hover/normal look must come back. Each pulse is
+    /// bounded by a small delay fallback (<see cref="HintPulseGraceMs"/> beyond its
+    /// duration): if a removal restarts the glow clocks mid-hint, the abandoned
+    /// pulse's task would never complete, and the fallback keeps this loop going
+    /// instead of stranding it (the board control retires the run between pulses).
+    /// </summary>
+    public async Task HintPulse(int pulses, int durationMs)
+    {
+        for (var i = 0; i < pulses; i++)
+            await Task.WhenAny(Glow(durationMs), Task.Delay(durationMs + HintPulseGraceMs));
+
+        UpdateVisual();
     }
 
     /// <summary>

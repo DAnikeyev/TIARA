@@ -3,15 +3,16 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Tiara.Core;
 
 namespace Tiara.App;
 
 /// <summary>
 /// The game window: an application <see cref="System.Windows.Controls.Menu"/> (Game:
-/// New Board / Shuffle / Settings / Exit; Help: How to Play / About), the
+/// New Board / Shuffle / Hint / Settings / Exit; Help: How to Play / About), the
 /// <see cref="BoardControl"/>, the list of words found so far, and a status bar
-/// (score / combo / words count on the left; the keyboard cheatsheet and the
+/// (score / combo / words count / moves on the left; the keyboard cheatsheet and the
 /// "no moves" hint on the right). Every player swap and every shuffle
 /// runs through <see cref="RunMove"/>, which holds the input lock while the move's
 /// event log plays as an animation (<see cref="AnimationPlayer.PlayAsync"/>) — words
@@ -25,6 +26,13 @@ namespace Tiara.App;
 /// timers). A newer update supersedes a running count-up, and each run ends on its
 /// exact target, so the value shown when <see cref="MoveFinished"/> settles is
 /// always the engine's authoritative score.
+/// </remarks>
+/// <remarks>
+/// Step 12 adds the Hint command (<see cref="ShowHint"/>, Game menu / H key) — pure
+/// advice that pulses one valid swap's two tiles and never changes board or score —
+/// and the move counter ("Moves"): only successful player swaps count, telling them
+/// apart from a shuffle's always-successful log by the flag the swap call site
+/// passes to <see cref="RunMove"/>; restart and settings-apply reset the count.
 /// </remarks>
 /// <remarks>
 /// The window owns a replaceable <see cref="GameComposition"/> (engine + dictionary):
@@ -45,15 +53,37 @@ public partial class MainWindow : Window
     /// <summary>One step of the score count-up, in ms — ~10 interpolated values shown.</summary>
     private const int ScoreStepMs = 40;
 
+    /// <summary>How long the dead-board hint stays red after a Hint on a dead board, in ms.</summary>
+    private const int NoMovesFlashMs = 600;
+
+    /// <summary>The alert red of the dead-board hint flash.</summary>
+    private static readonly Brush AlertBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xF8, 0x51, 0x49)));
+
     private GameComposition _game;
     private readonly ObservableCollection<WordEntry> _words = new();
     private bool _isProcessingMove;
+
+    /// <summary>
+    /// True while the move being played originated from a player swap — only then may
+    /// a successful <see cref="MoveFinished"/> increment the move counter (a shuffle's
+    /// auto-clear log is always successful but never a player move).
+    /// </summary>
+    private bool _swapCountsAsMove;
+
+    /// <summary>Successful player swaps this round; shown as "Moves: N", reset by <see cref="ResetRoundUi"/>.</summary>
+    private int _moveCount;
 
     /// <summary>The last score value written to the bar (the count-up's starting point).</summary>
     private int _shownScore;
 
     /// <summary>Generation of the running count-up; bumping it retires the previous run.</summary>
     private int _scoreRun;
+
+    /// <summary>Generation of the running dead-board hint flash; bumping it retires the previous run.</summary>
+    private int _noMovesFlashRun;
+
+    /// <summary>The no-moves hint's resting brush (captured from XAML) — where the red flash returns to.</summary>
+    private readonly Brush _noMovesRestingBrush;
 
     private GameEngine Engine => _game.Engine;
 
@@ -62,6 +92,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _game = game ?? throw new ArgumentNullException(nameof(game));
+        _noMovesRestingBrush = NoMovesHint.Foreground;
 
         WordsList.ItemsSource = _words;
         Board.SwapRequested += OnSwapRequested;
@@ -72,11 +103,13 @@ public partial class MainWindow : Window
     }
 
     private void OnSwapRequested(object? sender, SwapRequestedEventArgs e) =>
-        RunMove(() => Engine.TrySwap((e.A.Row, e.A.Col), (e.B.Row, e.B.Col)));
+        RunMove(() => Engine.TrySwap((e.A.Row, e.A.Col), (e.B.Row, e.B.Col)), countsAsPlayerSwap: true);
 
     private void OnRestartClick(object sender, RoutedEventArgs e) => RestartRound();
 
     private void OnShuffleClick(object sender, RoutedEventArgs e) => ShuffleBoard();
+
+    private void OnHintClick(object sender, RoutedEventArgs e) => ShowHint();
 
     private void OnSettingsClick(object sender, RoutedEventArgs e)
     {
@@ -134,8 +167,8 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Keyboard shortcuts (documented in the status bar): plain R restarts, plain S
-    /// shuffles — the same code paths as the menu items (which show the gestures as
-    /// <c>InputGestureText</c>). Any modifier combination
+    /// shuffles, plain H hints — the same code paths as the menu items (which show
+    /// the gestures as <c>InputGestureText</c>). Any modifier combination
     /// is left alone so future bindings stay free.
     /// </summary>
     protected override void OnKeyDown(KeyEventArgs e)
@@ -152,6 +185,11 @@ public partial class MainWindow : Window
         else if (e.Key == Key.S)
         {
             ShuffleBoard();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.H)
+        {
+            ShowHint();
             e.Handled = true;
         }
     }
@@ -193,6 +231,48 @@ public partial class MainWindow : Window
         });
 
     /// <summary>
+    /// The Hint command (Step 12, Game menu / H): pure advice. On a live board the
+    /// engine's <see cref="GameEngine.FindAnyValidSwap"/> pair pulses on the board
+    /// (<see cref="BoardControl.ShowHintPulse"/>) — board, score and move counter
+    /// never change; on a dead board the status bar's no-moves hint flashes red
+    /// (<see cref="FlashNoMovesHintAsync"/>). Ignored while a move is playing (the
+    /// input lock), so a hint can never interleave with move animations.
+    /// </summary>
+    public void ShowHint()
+    {
+        if (_isProcessingMove || Board.IsInputLocked)
+            return;
+
+        if (Engine.FindAnyValidSwap() is not { } swap)
+        {
+            _ = FlashNoMovesHintAsync();
+            return;
+        }
+
+        _ = Board.ShowHintPulse(swap.A, swap.B);
+    }
+
+    /// <summary>
+    /// The dead-board answer to Hint: the no-moves text turns alert red for
+    /// <see cref="NoMovesFlashMs"/> ms, then returns to its resting amber and the
+    /// engine-derived visibility. Generation-guarded like the score count-up: a
+    /// newer flash supersedes a running one, and only the latest run restores the
+    /// resting look.
+    /// </summary>
+    private async Task FlashNoMovesHintAsync()
+    {
+        var run = ++_noMovesFlashRun;
+        NoMovesHint.Visibility = Visibility.Visible; // a dead board shows it anyway — belt and braces
+        NoMovesHint.Foreground = AlertBrush;
+        await Task.Delay(NoMovesFlashMs);
+        if (run != _noMovesFlashRun)
+            return;
+
+        NoMovesHint.Foreground = _noMovesRestingBrush;
+        UpdateNoMovesHint();
+    }
+
+    /// <summary>
     /// Swaps in a newly composed game: abort any in-flight playback, adopt the engine
     /// (timings included), re-render the board wholesale (sizes may differ), reset the
     /// round UI and re-title the window to the new dictionary size.
@@ -211,6 +291,8 @@ public partial class MainWindow : Window
     {
         _words.Clear();
         WordsText.Text = _words.Count.ToString();
+        _moveCount = 0;
+        MovesText.Text = "0";
         Board.RenderBoard(Engine.Board);
         UpdateStatusBar(Engine.Score, comboDepth: 0);
         UpdateNoMovesHint();
@@ -220,14 +302,18 @@ public partial class MainWindow : Window
     /// Runs one engine call and plays its event log as an animation, holding the
     /// input lock for the whole playback. Re-entry (rapid clicks, Shuffle during a
     /// move) returns immediately; the board routes clicks while locked to the
-    /// player's skip, which finishes the move instantly.
+    /// player's skip, which finishes the move instantly. Only the player-swap call
+    /// site passes <paramref name="countsAsPlayerSwap"/> — that flag is what lets
+    /// <see cref="OnMoveCompleted"/> tell a real move apart from a shuffle's
+    /// always-successful auto-clear log.
     /// </summary>
-    private async void RunMove(Func<IReadOnlyList<IEngineEvent>> play)
+    private async void RunMove(Func<IReadOnlyList<IEngineEvent>> play, bool countsAsPlayerSwap = false)
     {
         if (_isProcessingMove)
             return;
 
         _isProcessingMove = true;
+        _swapCountsAsMove = countsAsPlayerSwap;
         Board.IsInputLocked = true;
         try
         {
@@ -236,6 +322,7 @@ public partial class MainWindow : Window
         finally
         {
             _isProcessingMove = false;
+            _swapCountsAsMove = false;
             Board.IsInputLocked = false;
         }
     }
@@ -255,6 +342,14 @@ public partial class MainWindow : Window
 
     private void OnMoveCompleted(MoveResult result)
     {
+        // Only a successful player swap is a "move" — a shuffle's log is always
+        // successful but is not the player's doing, and a failed swap never counts.
+        if (result.Success && _swapCountsAsMove)
+        {
+            _moveCount++;
+            MovesText.Text = _moveCount.ToString();
+        }
+
         UpdateStatusBar(result.Score, result.ComboDepth);
         // The engine board is final by now (stateless per move), so this is the cheap,
         // safe moment to detect a dead board.
@@ -322,6 +417,12 @@ public partial class MainWindow : Window
         MessageBox.Show(
             $"{ex.Message}\n\nThe current game keeps running; {action} was cancelled.",
             "TIARA — configuration error", MessageBoxButton.OK, MessageBoxImage.Warning);
+
+    private static Brush Frozen(Brush brush)
+    {
+        brush.Freeze();
+        return brush;
+    }
 }
 
 /// <summary>One row of the words-found list: the word plus the wave that removed it.</summary>

@@ -31,6 +31,15 @@ namespace Tiara.App;
 /// on skip/cancel, at the end of every playback, and on <see cref="RenderBoard"/>,
 /// so no popup ever survives into the next move.
 /// </remarks>
+/// <remarks>
+/// Step 12 adds the selection affordance and the hint flash: while a tile is
+/// selected (and input unlocked) every in-bounds orthogonal neighbor cell of the
+/// selection gets a soft golden outline (<see cref="UpdateAffordances"/> — pure
+/// decoration, never hit-testable, cleared on deselect/move/lock), and
+/// <see cref="ShowHintPulse"/> flashes a valid swap's two tiles with repeated glow
+/// pulses — fire-and-forget, never locking input, and generation-guarded so it can
+/// never race a move's own glow animations.
+/// </remarks>
 public sealed class BoardControl : Canvas
 {
     /// <summary>Checkerboard shade on even (row + col) cells.</summary>
@@ -48,13 +57,32 @@ public sealed class BoardControl : Canvas
     /// <summary>Lifetime of the combo banner (fade in place), in ms.</summary>
     private const int ComboBannerMs = 500;
 
+    /// <summary>Hint flash rhythm (Step 12): pulse count × pulse duration, in ms.</summary>
+    private const int HintPulses = 3;
+
+    /// <summary>See <see cref="HintPulses"/>.</summary>
+    private const int HintPulseMs = 200;
+
+    /// <summary>Stroke of the swap-target outline — soft gold, echoing the selection color.</summary>
+    private static readonly Brush AffordanceStroke = Frozen(new SolidColorBrush(Color.FromArgb(0xA6, 0xE8, 0xB4, 0x4D)));
+
+    /// <summary>Faint gold tint inside the swap-target outline, so the cell reads as "open".</summary>
+    private static readonly Brush AffordanceFill = Frozen(new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xD9, 0x66)));
+
     private readonly Dictionary<int, TileView> _tilesById = new();
 
     /// <summary>The live popup overlays (word popups, combo banner); empty while idle.</summary>
     private readonly List<PopupLabel> _popups = new();
+
+    /// <summary>The swap-target outlines currently on the canvas, with their cells.</summary>
+    private readonly List<(int Row, int Col, Border Outline)> _affordances = new();
+
     private Board? _board;
     private TilePos? _selected;
     private TilePos? _dragAnchor;
+
+    /// <summary>Generation of the running hint flash; bumping it retires the pulse loop early.</summary>
+    private int _hintRun;
 
     /// <summary>The player asked for a swap of two orthogonally adjacent cells.</summary>
     public event EventHandler<SwapRequestedEventArgs>? SwapRequested;
@@ -62,8 +90,26 @@ public sealed class BoardControl : Canvas
     /// <summary>The player that animates engine event logs on this board.</summary>
     public AnimationPlayer Player { get; }
 
-    /// <summary>While true board input is reduced to skip-clicks — the window holds this around animated playback.</summary>
-    public bool IsInputLocked { get; set; }
+    private bool _isInputLocked;
+
+    /// <summary>
+    /// While true board input is reduced to skip-clicks — the window holds this around
+    /// animated playback. Setting it also clears the swap-target outlines (a move is
+    /// starting; they come back on unlock if a selection somehow survived) and retires
+    /// a running hint flash, whose pulses must never interleave with a move's own glow
+    /// animations.
+    /// </summary>
+    public bool IsInputLocked
+    {
+        get => _isInputLocked;
+        set
+        {
+            _isInputLocked = value;
+            if (value)
+                _hintRun++;
+            UpdateAffordances();
+        }
+    }
 
     public BoardControl()
     {
@@ -91,6 +137,8 @@ public sealed class BoardControl : Canvas
         _board = board;
         _selected = null;
         _dragAnchor = null;
+        _affordances.Clear(); // Children.Clear() below takes the outlines off the canvas
+        _hintRun++; // views are about to be discarded — a running hint flash retires
 
         Children.Clear();
         _tilesById.Clear();
@@ -138,6 +186,96 @@ public sealed class BoardControl : Canvas
 
     /// <summary>Clears the selection highlight (after moves, restarts, shuffles).</summary>
     public void ClearSelection() => SetSelection(null);
+
+    /// <summary>The selected cell, or null — read-only snapshot (assertions, diagnostics).</summary>
+    public TilePos? SelectedCell => _selected;
+
+    /// <summary>
+    /// The cells currently outlined as swap targets — read-only snapshot
+    /// (assertions, diagnostics); exactly the in-bounds orthogonal neighbors of
+    /// <see cref="SelectedCell"/> while a selection exists and input is unlocked.
+    /// </summary>
+    public IReadOnlyList<(int Row, int Col)> AffordanceCells =>
+        _affordances.Select(a => (a.Row, a.Col)).ToList();
+
+    /// <summary>
+    /// Swap-target affordance (Step 12): while a tile is selected and input is not
+    /// locked, every in-bounds orthogonal neighbor cell of the selection carries a
+    /// soft golden outline on top of everything — showing where a swap can go.
+    /// The outlines are pure decoration (<c>IsHitTestVisible</c> false, positioned
+    /// by pure cell math), so they can never intercept mouse input or disturb
+    /// <see cref="CellFromPoint"/>. Rebuilt from scratch on every selection or lock
+    /// change; cleared by deselection, any move and the input lock.
+    /// </summary>
+    private void UpdateAffordances()
+    {
+        foreach (var (_, _, outline) in _affordances)
+            Children.Remove(outline);
+        _affordances.Clear();
+
+        if (_selected is not { } selected || _board is null || IsInputLocked)
+            return;
+
+        foreach (var (row, col) in NeighborsOf(selected))
+        {
+            var outline = new Border
+            {
+                Width = TileView.CellSize,
+                Height = TileView.CellSize,
+                CornerRadius = new CornerRadius(10),
+                BorderBrush = AffordanceStroke,
+                BorderThickness = new Thickness(1.5),
+                Background = AffordanceFill,
+                IsHitTestVisible = false,
+            };
+            SetLeft(outline, col * TileView.CellSize);
+            SetTop(outline, row * TileView.CellSize);
+            _affordances.Add((row, col, outline));
+            Children.Add(outline);
+        }
+    }
+
+    /// <summary>The in-bounds orthogonal neighbors of a cell — where a swap could take the selected tile.</summary>
+    private IEnumerable<(int Row, int Col)> NeighborsOf(TilePos cell)
+    {
+        if (_board is null)
+            yield break;
+
+        if (cell.Row > 0)
+            yield return (cell.Row - 1, cell.Col);
+        if (cell.Row + 1 < _board.Size)
+            yield return (cell.Row + 1, cell.Col);
+        if (cell.Col > 0)
+            yield return (cell.Row, cell.Col - 1);
+        if (cell.Col + 1 < _board.Size)
+            yield return (cell.Row, cell.Col + 1);
+    }
+
+    /// <summary>
+    /// The Hint flash (Step 12): pulses the two tiles of an engine-verified valid
+    /// swap (<see cref="HintPulses"/> × <see cref="HintPulseMs"/> ms, both tiles in
+    /// lock-step) — fire-and-forget, never locking input and never touching engine
+    /// state. The run is generation-guarded: a newer hint, a re-render or the input
+    /// lock retires a running flash before its next pulse, so a hint never issues a
+    /// glow into a move's own glow animations (everything here runs on the UI
+    /// thread, so the check-then-pulse step cannot interleave with a move starting).
+    /// </summary>
+    public async Task ShowHintPulse((int Row, int Col) a, (int Row, int Col) b)
+    {
+        var run = ++_hintRun; // also retires any flash still running
+        var viewA = TileAt(a.Row, a.Col);
+        var viewB = TileAt(b.Row, b.Col);
+        if (viewA is null || viewB is null)
+            return; // defensive: the window only calls this with engine-verified cells
+
+        for (var pulse = 0; pulse < HintPulses; pulse++)
+        {
+            if (run != _hintRun || IsInputLocked)
+                return;
+
+            await Task.WhenAll(viewA.HintPulse(1, HintPulseMs), viewB.HintPulse(1, HintPulseMs));
+        }
+    }
 
     /// <summary>
     /// Adopts letter changes the engine made in place — only a shuffle does this
@@ -341,6 +479,8 @@ public sealed class BoardControl : Canvas
 
         if (cell is { } next && TryGetView(next, out var newView))
             newView.ApplySelected(true);
+
+        UpdateAffordances();
     }
 
     private bool TryGetView(TilePos pos, out TileView view)
