@@ -43,6 +43,13 @@ A match-3 / word hybrid: an N×N grid of letters. Swap two adjacent (orthogonal)
 │  │  ├─ SettingsWindow.xaml      # edits GameConfig (N, alphabet, min length, word-list file, timings)
 │  │  ├─ GameSetup.cs             # composition helper (config → trie → engine, per-file trie cache)
 │  │  └─ AppConfigLoader.cs       # default config from output dir + %AppData%/Tiara/config.json override
+│  ├─ Tiara.Mobile/                # Android frontend (Step 20) — MAUI, single TFM net8.0-android, C# UI (no XAML);
+│  │  │                            #   lives in its own Tiara.Mobile.sln, deliberately OUT of Tiara.sln so the main
+│  │  │                            #   solution keeps building on machines without the Android toolchain
+│  │  ├─ Game/                     # GamePage, BoardView, TileVisual, MobileAnimationPlayer, SettingsPage
+│  │  ├─ Services/                 # first-run asset bootstrap (APK assets → app data), MobileGameSetup (GameSetup twin),
+│  │  │                            #   thin config/score/ui-state stores (Tiara.App cannot be referenced: net8.0-windows)
+│  │  └─ Platforms/Android/        # MainActivity / MainApplication
 │  └─ Tiara.Tests/
 ├─ tools/
 │  └─ make-wordlist.ps1           # regenerates data/words-10k.txt from the two sources

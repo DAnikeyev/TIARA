@@ -17,7 +17,7 @@ dotnet run --project src/Tiara.App  # launch the game
 dotnet test                         # run unit tests (Tiara.Tests, xUnit)
 ```
 
-The game model lives in `src/Tiara.Core` (UI-free, fully unit-testable), the WPF UI in `src/Tiara.App`, and the tests in `src/Tiara.Tests`.
+The game model lives in `src/Tiara.Core` (UI-free, fully unit-testable), the WPF UI in `src/Tiara.App`, and the tests in `src/Tiara.Tests`. There is also an Android frontend in `src/Tiara.Mobile` — see [Play on Android from Windows](#play-on-android-from-windows).
 
 ## Troubleshooting & logs
 
@@ -43,3 +43,113 @@ When reporting a problem, please attach:
 - the log file `%AppData%\Tiara\logs\tiara.log` (plus that day's archived file if it rolled over),
 - your settings file `%AppData%\Tiara\config.json`, if you have one,
 - the exact steps to reproduce the issue.
+
+## Play on Android from Windows
+
+`src/Tiara.Mobile` is a .NET MAUI app (single TFM `net8.0-android`, C# UI, no XAML) that
+plays the same game as the WPF app — it references **Tiara.Core unchanged** and
+re-implements the few app-side pieces (composition, config/best-score/ui-state stores)
+that live in the WPF project. The word lists and `gameconfig.default.json` are bundled
+inside the APK and copied into the app's private data directory on first launch; config,
+best score and the round summary persist there. The phone and the PC are completely
+independent installs: separate best scores, separate settings.
+
+The project deliberately lives in its own `src/Tiara.Mobile/Tiara.Mobile.sln` and is
+**not** part of `Tiara.sln`, so the main solution keeps building on machines without any
+Android toolchain — `dotnet build Tiara.sln` never needs a JDK, an Android SDK or MAUI.
+
+### Prerequisites — already on this machine (as of 2026-08-17)
+
+Nothing to install; the build just works from a plain shell:
+
+- .NET SDK 8.0.314 (also 7/9/10 installed; `src/Tiara.Mobile/global.json` pins 8.0.3xx).
+- .NET android workloads for the .NET 8 band: `android` 34.0.43 (via VS 17.14) and
+  `maui-android` 8.0.3 (installed during Step 20 with `dotnet workload install maui-android`
+  — user-scope, no admin).
+- JDK 11 at `C:\Program Files\Microsoft\jdk-11.0.16.101-hotspot`.
+- Android SDK at `C:\Program Files (x86)\Android\android-sdk` (platforms android-34/35,
+  build-tools 35.0.0, platform-tools incl. adb).
+- `src/Tiara.Mobile/Directory.Build.props` points the build at exactly these JDK/SDK
+  locations, so no environment variables are needed. The copy of `NuGet.config` in
+  `src/Tiara.Mobile` keeps machine-wide NuGet mirrors out of the restore.
+
+### Prerequisites — fresh machine
+
+1. .NET 8 SDK (8.0.3xx or later 8.0-feature band). **Why not the .NET 10 CLI?** .NET 10
+   refuses `net8.0-android` builds — it EOL-pins the TFM to API level 21, for which no
+   reference assemblies ship. `global.json` in `src/Tiara.Mobile` pins the 8.0.3xx band
+   (and building it from anywhere else with a newer SDK fails immediately with a message
+   pointing back to this section), so the default SDK of the machine does not matter —
+   just build from inside the directory.
+2. `dotnet workload install maui-android` (run once; downloads ~1 GB of MAUI 8 + android
+   34 packs, user-scope, no admin).
+3. A JDK 11+ (17 also works). Either set `JAVA_HOME`, or let a `Directory.Build.props`
+   pointing at it do it (this repo's copy is machine-specific — edit it if your JDK
+   lives elsewhere).
+4. An Android SDK with platform `android-34` or newer and matching build-tools. Any of:
+   - the Visual Studio "Mobile development with .NET" component,
+   - Android Studio's SDK (usually `%LOCALAPPDATA%\Android\Sdk`),
+   - or let .NET install one user-scope on first build:
+     ```
+     cd src\Tiara.Mobile
+     dotnet build -c Release -t:InstallAndroidDependencies -p:AcceptAndroidSDKLicenses=true -p:AndroidSdkDirectory=C:\AndroidSDK
+     ```
+   If it is not in one of the usual locations, set the `AndroidSdkDirectory` environment
+   variable (or edit `Directory.Build.props`) to its path. adb comes with it
+   (`platform-tools\adb.exe`).
+
+### Build the APK
+
+```
+cd src\Tiara.Mobile
+dotnet build -c Release
+```
+
+The signed APK lands at
+
+```
+src\Tiara.Mobile\bin\Release\net8.0-android\com.tiara.mobile-Signed.apk
+```
+
+(~52 MB — it carries all four ABIs. For a typical arm64 phone you can halve it with
+`dotnet build -c Release -p:RuntimeIdentifiers=android-arm64`, producing
+`com.tiara.mobile-arm64-Signed.apk`.) It is **debug-signed** (standard debug keystore),
+needs **no permissions and no network** — the game is fully offline.
+
+### Install on the phone — path A: USB + adb
+
+1. On the phone: Settings → About → tap "Build number" 7 times (enables Developer
+   options), then Settings → Developer options → enable **USB debugging**.
+2. Connect the phone via USB; accept the "allow USB debugging" prompt.
+3. From the repo root:
+   ```
+   "C:\Program Files (x86)\Android\android-sdk\platform-tools\adb.exe" install -r src\Tiara.Mobile\bin\Release\net8.0-android\com.tiara.mobile-Signed.apk
+   ```
+   (`-r` replaces an earlier install; `adb devices` lists connected phones.)
+4. Launch "TIARA" from the app drawer.
+
+### Install on the phone — path B: copy the APK, no USB tooling
+
+1. Copy `com.tiara.mobile-Signed.apk` to the phone any way you like (USB drive mode,
+   cloud drive, messenger to yourself…).
+2. Open it from the Files app. Android will ask to allow installing unknown apps for
+   that Files app — allow it, then confirm Install.
+3. Launch "TIARA" from the app drawer. (Play Protect may warn about unverifiable
+   developers — "Install anyway"; the APK is the one you just built.)
+
+### Manual checklist after installing
+
+- [ ] Launch: the board appears after a moment ("Composing new dictionary…" on first run).
+- [ ] Tap a tile: it highlights gold and its four neighbors get outlines; tap a neighbor:
+      the two tiles swap (word found: removal flash + falling tiles + new letters;
+      no word: the swap slides back).
+- [ ] Swipe a tile up/down/left/right onto its neighbor: same as the two-tap swap.
+- [ ] Tap anywhere while a cascade animates: it fast-forwards to the end.
+- [ ] Score counts up after a move; a multi-wave cascade shows "COMBO ×N" and the golden
+      word popups; the words of the last combo are listed under the board.
+- [ ] Shuffle: letters re-deal and any accidental words auto-clear.
+- [ ] Hint: a valid swap's two tiles pulse; on a dead board the "No moves left" line
+      turns red.
+- [ ] Settings: change board size or word list → Apply → a fresh round starts under the
+      new settings; kill the app and relaunch — the settings (and best score) survived.
+- [ ] Beat your best score: the "NEW BEST!" banner appears and Best updates.
