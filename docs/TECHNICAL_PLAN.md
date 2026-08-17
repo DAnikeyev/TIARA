@@ -25,19 +25,27 @@ A match-3 / word hybrid: an N×N grid of letters. Swap two adjacent (orthogonal)
 ├─ src/
 │  ├─ Tiara.Core/                 # game model
 │  │  ├─ GameConfig.cs            # N, alphabet+weights, minWordLength, seed, animation timings (UI reads these)
-│  │  ├─ Board.cs                 # grid state, swap, revert, gravity, spawn
-│  │  ├─ Tile.cs                  # id + letter (id stable across falls for animation tracking)
-│  │  ├─ WordFinder.cs            # 1/2-segment path search using the trie
+│  │  ├─ ConfigStore.cs           # load/save config JSON (System.Text.Json; lives in Core — as-built, see docs/PROGRESS.md step 02)
 │  │  ├─ Trie.cs                  # prefix trie
+│  │  ├─ DictionaryService.cs     # loads a word file, normalizes, builds the trie
+│  │  ├─ Board.cs                 # grid state, swap, revert
+│  │  ├─ Tile.cs                  # id + letter (id stable across falls for animation tracking)
+│  │  ├─ IRandom.cs               # injectable RNG (deterministic seeds)
+│  │  ├─ BoardGenerator.cs        # weighted-letter board generation + shuffle
+│  │  ├─ WordFinder.cs            # 1/2-segment path search using the trie
 │  │  ├─ GameEngine.cs            # orchestrates swap → find → remove → fall → combo loop; emits event log
 │  │  └─ EngineEvents.cs          # immutable event records (TilesRemoved, TileFell, TileSpawned, SwapReverted, ComboN)
 │  ├─ Tiara.App/                  # WPF UI
 │  │  ├─ MainWindow.xaml          # board canvas + toolbar (Restart, Shuffle, Settings)
-│  │  ├─ BoardControl.cs          # renders tiles, plays animations for engine events
+│  │  ├─ BoardControl.cs          # renders tiles, hosts the animation player
 │  │  ├─ TileView.cs              # visual tile, transform-based animation
+│  │  ├─ AnimationPlayer.cs       # plays engine events sequentially as animations
 │  │  ├─ SettingsWindow.xaml      # edits GameConfig (N, alphabet, min length, word-list file, timings)
-│  │  └─ ConfigStore.cs           # load/save config JSON next to exe or in %AppData%
+│  │  ├─ GameSetup.cs             # composition helper (config → trie → engine, per-file trie cache)
+│  │  └─ AppConfigLoader.cs       # default config from output dir + %AppData%/Tiara/config.json override
 │  └─ Tiara.Tests/
+├─ tools/
+│  └─ make-wordlist.ps1           # regenerates data/words-10k.txt from the two sources
 └─ Tiara.sln
 ```
 

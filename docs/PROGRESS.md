@@ -13,7 +13,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 05 | `05-ENGINE-CASCADE.md` | `GameEngine`: remove/fall/spawn/combo events | ✅ done | `e576718` |
 | 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ✅ done | `576ec70` |
 | 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ✅ done | `a77e7dd` |
-| 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ⬜ pending | — |
+| 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ✅ done | `bf8de69` |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -57,3 +57,22 @@ Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠
 - Checkpoint verified by orchestrator: `dotnet build` → 0 errors; `dotnet test` → 93/93 (Tiara.Core untouched).
 - Subagent's headless WPF harness (deleted after use) played 10 real moves incl. a 4-wave shuffle combo and the skip/cancel paths on a Dispatcher STA thread: after every move all 64 views converged to the engine's final board (id, cell, letter, opacity), no deadlocks.
 - Notes: added `SyncTileLetters` for Shuffle (letters change without events there); `BoardControl.Tiles/TileById` public read-only for external verification. Manual visual checklist from the plan file remains for human pass at the end.
+
+### Step 08 — settings & polish (commit `bf8de69`) — prototype complete
+- `SettingsWindow` modal dialog (all GameConfig fields, Browse for word list, inline red validation, Cancel discards); `GameSetup.Compose` composition helper with per-file trie cache and empty-list guard; applying settings saves `%AppData%/Tiara/config.json` then atomically recomposes the engine and restarts the round. Title bar word count, R/S keyboard shortcuts + footer hint, live "No moves — press Shuffle" hint after every move, MessageBox (not crash) on config/dictionary errors.
+- Checkpoint verified by orchestrator: `dotnet build` → 0 errors; `dotnet test` → 93/93.
+- Subagent's headless harness (deleted after use): 21/21 settings-pipeline cases passed — modified-config round-trip, 6×6/AAB/min-3 effects, seed-42 determinism across recompositions, words-full switch (370,105 words, cached trie reuse), invalid-config and missing/junk-word-list errors.
+- Notes: Tiara.Core untouched; seeded-restart replay implemented at App layer (recompose); title count 9,333 = deduped dictionary size (file has 9,344 raw lines); extra sanity caps on timings/spawn attempts. Human visual pass of the step 06–08 GUI checklists still recommended.
+
+## Completion summary (2026-08-17)
+
+All 8 steps of `plan/` implemented — each by an independent, consecutively-run subagent, each checkpoint independently re-verified before the next step started, each committed as `step NN: <title>` with a matching progress entry here.
+
+Final state:
+- `dotnet build Tiara.sln` → 0 warnings, 0 errors; `dotnet test` → **93/93 passed** (~6 s).
+- Model (Tiara.Core, UI-free): config + JSON store, trie + dictionary service, board/tiles/seeded generation, trie-pruned 1-/2-segment word finder, cascade engine with full event log (200-board × 50-swap regression test included).
+- App (Tiara.App, WPF): animated board (swap/revert/remove/fall/spawn, skip-on-click), toolbar + score/combo/word list, settings dialog with persistence to `%AppData%/Tiara/config.json`, R/S shortcuts, no-moves hint, word count in title.
+- Data: `words-full.txt` (370,105 lines), `words-10k.txt` (9,344 lines), `gameconfig.default.json`, `tools/make-wordlist.ps1` (byte-identical regeneration verified).
+- Launch smoke test (orchestrator): `Tiara.App.exe` ran 10 s without a startup crash, then killed cleanly.
+- `docs/TECHNICAL_PLAN.md` repo-structure sketch updated to the as-built layout (ConfigStore and dictionary types in Core, AnimationPlayer/GameSetup/AppConfigLoader in App) per the "design gap → update the plan" convention.
+- Remaining human-only items: visual pass of the step 06–08 manual GUI checklists (headless harnesses covered the logic; layout/feel needs eyes).
