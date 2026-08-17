@@ -23,7 +23,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 15 | `15-UI-FIXED-WINDOW-STATE.md` | Fixed window, last-combo words, persistent ui state | ✅ done | `7005954` |
 | 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ✅ done | `1503518` |
 | 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ✅ done | `fdc48f6` |
-| 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ⬜ pending | — |
+| 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ✅ done | `9383ee7` |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -163,3 +163,22 @@ Planned in `plan/15-UI-FIXED-WINDOW-STATE.md` … `plan/18-ENGINE-LETTER-MUTATIO
 - Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 103/103 (96 + 7 new: pathological all-"E" cascade terminates at 11 WaveStarted/ComboDepth 10 with invariants, custom cap 2, capped shuffle, cap-above-natural no-op, JSON default, validate bounds).
 - Subagent's headless harness (deleted after use): pathological one-letter game completes (×11 max), real game 12 moves/77 words with the cap binding at ×11 on deep cascades.
 - ⚠️ Incident (disclosed): the harness's APPDATA env isolation failed (known-folders API ignores it) and it overwrote the real `%AppData%\Tiara\highscore.json` + `uistate.json` with test values, then deleted them; `config.json` untouched. Both files self-heal as missing (best score resets, window re-centers) — if a personal best existed, it was lost. Later harnesses must move the real directory aside instead (step 18 briefed accordingly).
+
+### Step 18 — letter mutation mechanic (commit `9383ee7`) — phase 3 complete
+- Engine: after every cascade wave's spawn, `MutateTile()` picks a random letter with board-count > 2, a random tile carrying it, and changes it to a different letter from the alphabet (bounded redraw, id preserved via `new Tile(existingId, newLetter)`); emits `TileMutated(TileId, OldLetter, NewLetter, Pos)` right after `TilesSpawned`; the mutated cell joins the next wave's anchors (feeds the capped cascade); no eligible letter / single-letter alphabet → no event, move never fails. Deterministic under seed (engine IRandom). UI plays it as letter-flourish + soft glow; HowToPlay + TECHNICAL_PLAN updated.
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 109/109 (103 + 6 new: eligibility/payload/invariants, one-per-wave, none-below-threshold, single-letter skip, same-seed determinism, mutation-completes-TOOLS cascade still capped).
+- Subagent's headless harness (deleted; %AppData%\Tiara moved aside and restored exactly): 2737/2737 — 12 seeded moves, 27 waves ⇒ 27 mutations (incl. an ×11-cap move with 11), every move's 64 views matched the twin engine board (ids/positions/letters), skip/cancel mid-flourish clean, pathological single-letter game capped with 0 mutations.
+- Notes: two scripted tests legitimately gained `TileMutated` entries in their pinned sequences (re-derived by hand, full payloads asserted); "redraw while equal" bounded at 16 draws + first-different fallback so scripted RNGs can't hang it.
+
+## Phase 3 completion summary (2026-08-17)
+
+All four Phase-3 steps (15–18, planned in `742a974`) implemented — one independent subagent
+per step, consecutive; every checkpoint (build + tests + disposable headless harness)
+re-verified by the orchestrator; one commit per step plus a progress-log commit each.
+
+Final state:
+- `dotnet build Tiara.sln` → 0 warnings, 0 errors; `dotnet test` → **109/109 passed** (96 + 13 new across the cap + mutation).
+- User-reported issues resolved: window size is fixed (words list scrolls in a board-height panel and shows only the last combo; round totals live in the stats row); settings + window placement persist (`%AppData%\Tiara\config.json`, `uistate.json`) — the orchestrator's smoke run even picked up the user's own saved 5×5 config; crashes/handled errors log to `%AppData%\Tiara\logs\tiara.log` via NLog with global exception hooks and a README "Troubleshooting & logs" section; cascades are capped at 10 combo waves (`MaxComboWaves`, configurable in Settings); every wave mutates one tile of a letter occurring >2 times to a different letter (new `TileMutated` event, animated as a letter flourish).
+- Launch smoke test (orchestrator): app ran 12 s without a crash and wrote proper Info entries to the log.
+- Interpretation note: the request's "NUNit" was implemented as **NLog** (NUnit is a test framework and cannot capture runtime errors).
+- Remaining human-only items: visual pass (window stability feel, mutation flourish visibility, log readability).
