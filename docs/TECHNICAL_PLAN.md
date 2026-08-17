@@ -67,6 +67,8 @@ A match-3 / word hybrid: an N×N grid of letters. Swap two adjacent (orthogonal)
   "wordListPath": "data/words-10k.txt",
   "seed": null,                      // null = random each run
   "spawnAttempts": 60,               // shuffle retries to get a solvable-ish board
+  "allowCombos": true,               // Step 23: false = strictly single-wave moves
+  "allowBentPaths": true,            // Step 23: false = straight 8-direction lines only
   "animationMs": { "swap": 180, "remove": 220, "fall": 260, "spawn": 200 }
 }
 ```
@@ -93,6 +95,8 @@ For each anchor cell a in {swapped1, swapped2}:
 ```
 Trie pruning means dead-end prefixes cut entire branches; cost is tiny for N=8, 10k words. The trie also stores `IsWord` and word string at terminal nodes.
 
+Path shape is **toggleable** (Step 23): `allowBentPaths: false` (checkbox in Settings, default true) prunes the bend branch entirely — only the 8 straight directions count. The flag threads through every engine finder call site (the TrySwap cascade, Shuffle's auto-clear, `HasAnyValidSwap`, `WouldCreateWord`, `FindAnyValidSwap`), so hints and dead-board detection always agree with the scoring rules.
+
 ### Gravity & spawn
 - After removal: for each column, tiles fall to fill gaps (stable `Tile.Id`s preserved so UI animates the same visual tile to its new position).
 - New tiles spawn at the top of each column (above-board positions reported so UI can animate them falling in).
@@ -106,6 +110,8 @@ ApplySwap → FindWords(changedCells)
        → repeat (combo counter++) until no words or combo cap reached → done
 ```
 The loop is **capped** (Step 17): at most `maxComboWaves` combo waves (waves beyond the first) play per move — total waves ≤ `1 + maxComboWaves` (default 10, editable in Settings, [1..1000]). A pathological board (e.g. a one-letter alphabet with short dictionary words) that would cascade forever simply stops there; the final board is whatever the last completed wave produced and the event log still ends with `MoveFinished`. `ComboDepth` reported to the UI is therefore ≤ `maxComboWaves` (the combo indicator tops out at ×(maxComboWaves + 1)).
+
+Combos are also **toggleable** (Step 23): `allowCombos: false` (checkbox in Settings, default true) makes every move strictly single-wave. Only the swap-anchored wave-0 search resolves the move — remove → fall → spawn, and the wave-0 aging mutation still applies (one per resolving wave, so ≤ 1 per move) — then the cascade ends without re-anchoring: no `WaveStarted(1+)`, `ComboDepth` always 0, `maxComboWaves` simply inert. Words left lying on the board after the wave (pre-existing, or accidentally formed by the falls/spawns) stay **dormant** — no background full-board scan ever sweeps them; a dormant word clears only when a future move's swap-anchored search happens to find a word through one of its cells. `Shuffle()` honors the same rule: its auto-clear runs the first wave only, so a shuffled board may legitimately keep dormant words (combo on would have cleared them).
 The engine is **stateless per move**: it takes a board, returns an `EngineResult` containing the ordered event list + final board. The UI plays events sequentially as animations; the model does not wait for animations.
 
 ### Letter mutation (board aging, Step 18)

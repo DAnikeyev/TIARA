@@ -257,7 +257,7 @@ public class GameEngineTests
     /// (swap or shuffle) provably finds new words forever. Exactly the case the
     /// combo cap exists for.
     /// </summary>
-    private static GameEngine PathologicalEngine(int maxComboWaves = 10) =>
+    private static GameEngine PathologicalEngine(int maxComboWaves = 10, bool allowCombos = true) =>
         new(
             GameConfig.Default with
             {
@@ -265,6 +265,7 @@ public class GameEngineTests
                 Letters = "A",
                 MinWordLength = 3,
                 MaxComboWaves = maxComboWaves,
+                AllowCombos = allowCombos,
             },
             Finder("aaa"),
             new StandardRandom(17),
@@ -351,6 +352,198 @@ public class GameEngineTests
         Assert.Equal(
             new MoveResult(Success: true, WordsFormed: 1, ComboDepth: 0, Score: 5),
             ((MoveFinished)events[^1]).Result);
+    }
+
+    // ---- gameplay toggles (Step 23): combos off ------------------------------
+
+    /// <summary>
+    /// The would-be-combo move: the same board and rng script as
+    /// <see cref="TrySwap_ComboWave_SecondWordFormsAndScoreArithmeticHolds"/>, where
+    /// clearing CRANE makes the column fall and the scripted T spawn complete a
+    /// vertical TOOLS. With <c>AllowCombos = false</c> the move resolves strictly in
+    /// wave 0 (the aging mutation still applies), wave 1 never starts, and TOOLS
+    /// stays on the final board as a dormant word.
+    /// </summary>
+    [Fact]
+    public void TrySwap_CombosOff_ComboMoveResolvesSingleWave_DormantWordRemains()
+    {
+        var board = FromRows(
+            "QQOQQ",
+            "QQOQQ",
+            "QRLQQ",
+            "CQANE",
+            "QQSQQ");
+
+        var engine = new GameEngine(
+            Config("QT") with { AllowCombos = false },
+            Finder("crane", "tools"),
+            new SequenceRandom(0, 0, 1, 0, 0),
+            board);
+
+        var events = engine.TrySwap((2, 1), (3, 1)); // completes CRANE on row 3
+
+        // One wave, aged exactly once as ever — but no second wave, ever.
+        Assert.Equal(
+        [
+            typeof(SwapApplied),
+            typeof(WaveStarted), typeof(TilesRemoved), typeof(TilesFell), typeof(TilesSpawned), typeof(TileMutated),
+            typeof(MoveFinished),
+        ], events.Select(e => e.GetType()).ToArray());
+        Assert.Equal(0, Assert.IsType<WaveStarted>(events[1]).Index);
+
+        var removed = (TilesRemoved)events[2];
+        Assert.All(removed.Tiles, t => Assert.Equal("crane", t.Word));
+        Assert.Equal(new[] { 15, 11, 17, 18, 19 }, removed.Tiles.Select(t => t.TileId));
+
+        var finished = (MoveFinished)events[^1];
+        Assert.Equal(new MoveResult(Success: true, WordsFormed: 1, ComboDepth: 0, Score: 5), finished.Result);
+        Assert.Equal(5, engine.Score);
+
+        // The dormant word: the scripted T spawn completed TOOLS in column 2, and
+        // with combos off nothing swept it — it is still on the final board.
+        var dormant = engine.Finder.FindWords(engine.Board, AllCells(engine.Board), 5);
+        var word = Assert.Single(dormant);
+        Assert.Equal("tools", word.Word);
+        Assert.Equal(new[] { (0, 2), (1, 2), (2, 2), (3, 2), (4, 2) }, word.Path);
+
+        // Contrast: the same board and script with combos ON plays the second wave
+        // (this is the scenario the combo test above proves in full).
+        var twin = new GameEngine(
+            Config("QT"),
+            Finder("crane", "tools"),
+            new SequenceRandom(0, 0, 1, 0, 0),
+            FromRows("QQOQQ", "QQOQQ", "QRLQQ", "CQANE", "QQSQQ"));
+        Assert.Equal(2, twin.TrySwap((2, 1), (3, 1)).Count(e => e is WaveStarted));
+    }
+
+    /// <summary>
+    /// Dormant words are picked up by anchored swaps only: TOOLS lies dormant in
+    /// column 2 (no background scan ever clears it), and a swap elsewhere that
+    /// completes TOLLS through row 3 — crossing the dormant word's L at (3,2) and
+    /// S at (4,2) via its bent twin path — removes those cells with the new word.
+    /// Afterwards the board hosts no word at all: the dormant word was broken by
+    /// the removal, not swept.
+    /// </summary>
+    [Fact]
+    public void TrySwap_CombosOff_DormantWordClearsWhenLaterAnchoredSwapCrossesIt()
+    {
+        var board = FromRows(
+            "QQTQQ",
+            "QQOQQ",
+            "QOOQQ",
+            "TQLLS",
+            "QQSQQ");
+        var engine = new GameEngine(
+            Config("Q") with { AllowCombos = false },
+            Finder("tools", "tolls"),
+            new StandardRandom(1),
+            board);
+
+        // The dormant word is really there before the move (and nothing swept it).
+        Assert.Equal("tools", Assert.Single(engine.Finder.FindWords(board, AllCells(board), 5)).Word);
+
+        var events = engine.TrySwap((2, 1), (3, 1)); // O drops in → TOLLS on row 3
+
+        Assert.Single(events.Where(e => e is WaveStarted));
+        var removed = (TilesRemoved)events[2];
+        Assert.All(removed.Tiles, t => Assert.Equal("tolls", t.Word));
+
+        // TOLLS comes straight along row 3 AND bent through the S at (4,2) (one
+        // bend down-left from (3,3)) — two overlapping words, one union removal.
+        // The anchored pickup: the removal crosses the dormant word at its L (3,2)
+        // and S (4,2).
+        Assert.Equal(
+            new[] { (3, 0), (3, 1), (3, 2), (3, 3), (3, 4), (4, 2) },
+            removed.Tiles.Select(t => (t.Pos.Row, t.Pos.Col)));
+
+        var finished = (MoveFinished)events[^1];
+        Assert.Equal(new MoveResult(Success: true, WordsFormed: 2, ComboDepth: 0, Score: 10), finished.Result);
+
+        // The dormant word is gone — broken by the removal, with no new word formed.
+        Assert.Empty(engine.Finder.FindWords(engine.Board, AllCells(engine.Board), 5));
+        Assert.Equal(25, engine.Board.Cells.Count());
+    }
+
+    /// <summary>
+    /// Combos off tames the pathological cascade everywhere, the shuffle's
+    /// auto-clear included: its first wave clears words, no second wave starts, and
+    /// the shuffled board may legitimately keep dormant words (here: every line of
+    /// the all-A board still reads "aaa").
+    /// </summary>
+    [Fact]
+    public void Shuffle_CombosOff_AutoClearRunsFirstWaveOnly_DormantWordsMayRemain()
+    {
+        var engine = PathologicalEngine(allowCombos: false);
+
+        var events = engine.Shuffle();
+
+        var wave = Assert.Single(events.OfType<WaveStarted>());
+        Assert.Equal(0, wave.Index);
+        var finished = Assert.IsType<MoveFinished>(events[^1]);
+        Assert.True(finished.Result.Success);
+        Assert.True(finished.Result.WordsFormed > 0); // the first wave really cleared words
+        Assert.Equal(0, finished.Result.ComboDepth);
+
+        // Dormant words remain on the settled board — combos on would have kept sweeping.
+        Assert.NotEmpty(engine.Finder.FindWords(engine.Board, AllCells(engine.Board), 3));
+        Assert.Equal(25, engine.Board.Cells.Count());
+        Assert.All(engine.Board.Cells, c => Assert.Equal('A', c.Tile.Letter));
+    }
+
+    // ---- gameplay toggles (Step 23): bent paths off ---------------------------
+
+    /// <summary>
+    /// Bent paths off makes an L-shaped-only word unplayable: the board's single
+    /// valid move completes CRANE through a one-bend path, so with
+    /// <c>AllowBentPaths = false</c> the hint finds nothing, the dead-board check
+    /// reports dead, and playing the swap reverts. Straight words are unaffected,
+    /// and the same L-board with the default (bent on) plays the move fine.
+    /// </summary>
+    [Fact]
+    public void BentPathsOff_LShapedWordUnplayable_StraightWordsStillFound()
+    {
+        // CRANE needs C-R-A along row 0, then one bend down to N and E.
+        var board = FromRows(
+            "CRAQQ",
+            "QQNQQ",
+            "QQQEQ",
+            "QQQQQ",
+            "QQQQQ");
+
+        var straightOnly = new GameEngine(
+            Config("Q") with { AllowBentPaths = false },
+            Finder("crane"),
+            new StandardRandom(1),
+            board);
+
+        Assert.False(straightOnly.HasAnyValidSwap());
+        Assert.Null(straightOnly.FindAnyValidSwap());
+
+        // Playing the would-be L move: no straight word forms → the swap reverts.
+        var before = board.Clone();
+        var events = straightOnly.TrySwap((2, 2), (2, 3));
+        Assert.Equal(
+            [typeof(SwapApplied), typeof(SwapReverted), typeof(MoveFinished)],
+            events.Select(e => e.GetType()).ToArray());
+        Assert.True(board.EqualsContent(before));
+
+        // Straight words still count with the flag off…
+        var straightWord = new GameEngine(
+            Config("Q") with { AllowBentPaths = false },
+            Finder("crane"),
+            new StandardRandom(1),
+            WordWaitingBoard());
+        Assert.True(straightWord.HasAnyValidSwap());
+        Assert.Equal(((2, 1), (3, 1)), straightWord.FindAnyValidSwap());
+
+        // …and the same L-board plays fine with the default (bent on): the hint
+        // answers the L-swap and the move succeeds.
+        var bent = new GameEngine(Config("Q"), Finder("crane"), new StandardRandom(1), board.Clone());
+        Assert.True(bent.HasAnyValidSwap());
+        Assert.Equal(((2, 2), (2, 3)), bent.FindAnyValidSwap());
+        var play = (MoveFinished)bent.TrySwap((2, 2), (2, 3)).Last(e => e is MoveFinished);
+        Assert.True(play.Result.Success);
+        Assert.Equal(1, play.Result.WordsFormed);
     }
 
     // ---- tile id invariants ---------------------------------------------------

@@ -5,7 +5,8 @@ namespace Tiara.Mobile.Game;
 /// <summary>
 /// The Settings page (Step 20): edits every <see cref="GameConfig"/> field the desktop
 /// Settings window offers — board size, weighted alphabet, minimum word length, word
-/// list (the three bundled choices), seed, board-generation retries, the combo cap and
+/// list (the three bundled choices), seed, board-generation retries, the combo cap,
+/// the two gameplay toggles as checkboxes (Step 23: combos and bent word paths) and
 /// the four animation durations. Apply builds a config, runs it through
 /// <see cref="GameConfig.Validate"/> (parse failures and rule violations both surface
 /// as a red error line and block the apply), then hands it to the game page's apply
@@ -33,6 +34,8 @@ public sealed class SettingsPage : ContentPage
     private readonly Entry _seed;
     private readonly Entry _spawnAttempts;
     private readonly Entry _maxComboWaves;
+    private readonly CheckBox _allowCombos;
+    private readonly CheckBox _allowBentPaths;
     private readonly Entry _swapMs;
     private readonly Entry _removeMs;
     private readonly Entry _fallMs;
@@ -80,6 +83,18 @@ public sealed class SettingsPage : ContentPage
         };
         _spawnAttempts = Numeric(current.SpawnAttempts.ToString());
         _maxComboWaves = Numeric(current.MaxComboWaves.ToString());
+        _allowCombos = new CheckBox
+        {
+            IsChecked = current.AllowCombos,
+            HorizontalOptions = LayoutOptions.Start,
+            BackgroundColor = Color.FromArgb("#FF3A4150"),
+        };
+        _allowBentPaths = new CheckBox
+        {
+            IsChecked = current.AllowBentPaths,
+            HorizontalOptions = LayoutOptions.Start,
+            BackgroundColor = Color.FromArgb("#FF3A4150"),
+        };
         _swapMs = Numeric(current.AnimationMs.Swap.ToString());
         _removeMs = Numeric(current.AnimationMs.Remove.ToString());
         _fallMs = Numeric(current.AnimationMs.Fall.ToString());
@@ -127,6 +142,8 @@ public sealed class SettingsPage : ContentPage
                     Row("Seed (empty = random)", _seed),
                     Row("Board retries (spawnAttempts)", _spawnAttempts),
                     Row("Max combo waves (1–1000)", _maxComboWaves),
+                    Row("Allow combos (cascade chains)", _allowCombos),
+                    Row("Allow bent (L-shaped) word paths", _allowBentPaths),
                     Row("Swap animation, ms", _swapMs),
                     Row("Remove animation, ms", _removeMs),
                     Row("Fall animation, ms", _fallMs),
@@ -178,6 +195,8 @@ public sealed class SettingsPage : ContentPage
             Seed = seed,
             SpawnAttempts = spawnAttempts.Value,
             MaxComboWaves = maxComboWaves.Value,
+            AllowCombos = _allowCombos.IsChecked,
+            AllowBentPaths = _allowBentPaths.IsChecked,
             AnimationMs = new AnimationTimings
             {
                 Swap = swap.Value,

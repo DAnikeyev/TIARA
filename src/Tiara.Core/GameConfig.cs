@@ -31,9 +31,27 @@ public sealed record GameConfig
     /// <summary>
     /// How many combo waves (cascade waves beyond the first) a single move may play
     /// before the engine stops starting new waves — the guarantee that no cascade
-    /// runs forever. Must be in [1, 1000].
+    /// runs forever. Must be in [1, 1000]. Inert while
+    /// <see cref="AllowCombos"/> is false (a single-wave game has no combo waves).
     /// </summary>
     public int MaxComboWaves { get; init; } = 10;
+
+    /// <summary>
+    /// Whether a move may cascade into combo waves beyond the first (Step 23).
+    /// Default true. False = strictly single-wave moves: only the swap-anchored
+    /// wave-0 search resolves the move; the board is never re-scanned after
+    /// falls/spawns, so words left lying on the board stay dormant until a future
+    /// swap's anchored search happens to pass through one of their cells.
+    /// </summary>
+    public bool AllowCombos { get; init; } = true;
+
+    /// <summary>
+    /// Whether word paths may bend once (L-shaped 1–2-segment lines, Step 23).
+    /// Default true. False = straight 8-direction lines only — the finder's bend
+    /// branch is pruned, and every engine call site (cascade, shuffle, hints,
+    /// dead-board detection) applies the same restriction.
+    /// </summary>
+    public bool AllowBentPaths { get; init; } = true;
 
     /// <summary>Animation durations in milliseconds, read by the UI when playing engine events.</summary>
     public AnimationTimings AnimationMs { get; init; } = new();

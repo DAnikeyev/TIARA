@@ -12,12 +12,27 @@ namespace Tiara.Core;
 /// for the UI to animate; the engine itself never waits on animations.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Two gameplay toggles (Step 23) shape the pipeline.
+/// <see cref="GameConfig.AllowCombos"/> false = strictly single-wave moves: only
+/// the swap-anchored wave-0 search resolves a move (the shuffle's auto-clear runs
+/// its first wave only too); the board is never re-scanned after falls/spawns, so
+/// words left lying on it stay dormant until a future swap's anchored search
+/// happens to pass through one of their cells — while <see cref="GameConfig.MaxComboWaves"/>
+/// is simply inert. The wave-0 aging mutation still applies.
+/// <see cref="GameConfig.AllowBentPaths"/> false threads straight-lines-only
+/// through every finder call site (cascade, shuffle, <see cref="HasAnyValidSwap"/>,
+/// <see cref="FindAnyValidSwap"/>), so hints and dead-board detection agree with
+/// the scoring rules.
+/// </para>
+/// <para>
 /// Board-generation retry lives here, not in <see cref="BoardGenerator"/>: the
 /// generator stays a pure (cfg, rng) → board function with no dictionary
 /// dependency, while the engine — which already owns the finder and config —
 /// regenerates up to <see cref="GameConfig.SpawnAttempts"/> boards until one has a
 /// valid swap, keeping the last attempt on exhaustion
 /// (see <see cref="GenerationAttemptsUsed"/>).
+/// </para>
 /// </remarks>
 public sealed class GameEngine
 {
@@ -209,9 +224,12 @@ public sealed class GameEngine
     /// The loop is capped: once <see cref="GameConfig.MaxComboWaves"/> combo waves
     /// (waves beyond the first) have played, no new wave starts — a pathological
     /// board can never cascade forever, and the final board is simply whatever the
-    /// last completed wave produced.
+    /// last completed wave produced. With <see cref="GameConfig.AllowCombos"/>
+    /// false (Step 23) the loop instead ends right after the first wave — the
+    /// aging mutation still runs, but nothing re-anchors, so later waves never
+    /// start and words the wave left on the board stay dormant.
     /// Returns (total words formed, combo depth = waves beyond the first, at most
-    /// <see cref="GameConfig.MaxComboWaves"/>).
+    /// <see cref="GameConfig.MaxComboWaves"/>; always 0 with combos off).
     /// </summary>
     private (int WordsFormed, int ComboDepth) RunCascade(
         List<IEngineEvent> events, IReadOnlyList<(int Row, int Col)> anchors)
@@ -227,7 +245,7 @@ public sealed class GameEngine
             if (wave > Config.MaxComboWaves)
                 break;
 
-            var words = Finder.FindWords(Board, currentAnchors, Config.MinWordLength);
+            var words = Finder.FindWords(Board, currentAnchors, Config.MinWordLength, Config.AllowBentPaths);
             if (words.Count == 0)
                 break;
 
@@ -255,9 +273,19 @@ public sealed class GameEngine
                 nextAnchors.Add((mutation.Pos.Row, mutation.Pos.Col));
             }
 
+            // Combos off (Step 23): the move resolved strictly in wave 0 — remove,
+            // fall, spawn and the one aging mutation above, then the cascade ends.
+            // Words the wave left lying on the board (pre-existing or accidentally
+            // formed by the falls/spawns) stay dormant: no re-anchoring ever
+            // re-scans them; a dormant word clears only when a future move's
+            // swap-anchored search happens to pass through one of its cells.
+            // MaxComboWaves is simply inert in this mode.
             currentAnchors = nextAnchors;
 
             wave++;
+
+            if (!Config.AllowCombos)
+                break;
         }
 
         return (wordsFormed, wave - 1);
@@ -483,7 +511,7 @@ public sealed class GameEngine
         board.Swap(a, b);
         try
         {
-            return Finder.FindWords(board, new[] { a, b }, Config.MinWordLength).Count > 0;
+            return Finder.FindWords(board, new[] { a, b }, Config.MinWordLength, Config.AllowBentPaths).Count > 0;
         }
         finally
         {

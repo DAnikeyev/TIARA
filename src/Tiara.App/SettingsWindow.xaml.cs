@@ -8,11 +8,13 @@ namespace Tiara.App;
 
 /// <summary>
 /// The settings dialog (Step 08): edits a draft copy of the live
-/// <see cref="GameConfig"/> in plain text boxes. OK parses and validates every field
-/// (field-level ranges here, then the full <see cref="GameConfig.Validate"/> rule
-/// set) — on any failure an inline red message appears and the dialog stays open;
-/// only a fully valid config is exposed as <see cref="Result"/> and closes the
-/// dialog. Cancel discards everything.
+/// <see cref="GameConfig"/> in plain text boxes, plus the two gameplay toggles
+/// (Step 23) as checkboxes — combos and bent word paths. OK parses and validates
+/// every field (field-level ranges here, then the full
+/// <see cref="GameConfig.Validate"/> rule set) — on any failure an inline red
+/// message appears and the dialog stays open; only a fully valid config is
+/// exposed as <see cref="Result"/> and closes the dialog. Cancel discards
+/// everything.
 /// </summary>
 public partial class SettingsWindow : Window
 {
@@ -33,6 +35,8 @@ public partial class SettingsWindow : Window
         SeedBox.Text = current.Seed?.ToString() ?? string.Empty;
         SpawnAttemptsBox.Text = current.SpawnAttempts.ToString();
         MaxComboWavesBox.Text = current.MaxComboWaves.ToString();
+        AllowCombosBox.IsChecked = current.AllowCombos;
+        AllowBentPathsBox.IsChecked = current.AllowBentPaths;
         SwapMsBox.Text = current.AnimationMs.Swap.ToString();
         RemoveMsBox.Text = current.AnimationMs.Remove.ToString();
         FallMsBox.Text = current.AnimationMs.Fall.ToString();
@@ -145,6 +149,8 @@ public partial class SettingsWindow : Window
             Seed = seed,
             SpawnAttempts = spawnAttempts,
             MaxComboWaves = maxComboWaves,
+            AllowCombos = AllowCombosBox.IsChecked == true,
+            AllowBentPaths = AllowBentPathsBox.IsChecked == true,
             AnimationMs = new AnimationTimings { Swap = swapMs, Remove = removeMs, Fall = fallMs, Spawn = spawnMs },
         };
 

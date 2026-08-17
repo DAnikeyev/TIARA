@@ -222,11 +222,13 @@ public sealed class GamePage : ContentPage
         hintButton.Clicked += (_, _) => ShowHint();
         var settingsButton = ToolButton("Settings");
         settingsButton.Clicked += (_, _) => OpenSettings();
+        var helpButton = ToolButton("Help");
+        helpButton.Clicked += (_, _) => OpenHowToPlay();
 
         return new HorizontalStackLayout
         {
             Spacing = 8,
-            Children = { newButton, shuffleButton, hintButton, settingsButton },
+            Children = { newButton, shuffleButton, hintButton, settingsButton, helpButton },
         };
     }
 
@@ -368,6 +370,19 @@ public sealed class GamePage : ContentPage
             return; // an apply is already composing — belt and braces
 
         await Navigation.PushAsync(new SettingsPage(Engine.Config, ApplySettingsAsync));
+    }
+
+    /// <summary>
+    /// The Help command (Step 23): pushes the rules page — the mobile twin of the
+    /// WPF How to Play dialog, including the note that combos and bent word paths
+    /// are toggleable in Settings. Pure text; the game is untouched.
+    /// </summary>
+    private void OpenHowToPlay()
+    {
+        if (_isComposing || _game is null)
+            return;
+
+        _ = Navigation.PushAsync(new HowToPlayPage(Engine.Config.MinWordLength));
     }
 
     /// <summary>

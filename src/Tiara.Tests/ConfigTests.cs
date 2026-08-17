@@ -47,6 +47,8 @@ public class ConfigTests : IDisposable
         Assert.Contains("\"seed\": null", json);
         Assert.Contains("\"spawnAttempts\": 60", json);
         Assert.Contains("\"maxComboWaves\": 10", json);
+        Assert.Contains("\"allowCombos\": true", json);
+        Assert.Contains("\"allowBentPaths\": true", json);
         Assert.Contains("\"animationMs\"", json);
         Assert.Contains("\"swap\": 180", json);
     }
@@ -82,6 +84,33 @@ public class ConfigTests : IDisposable
         File.WriteAllText(path, """{ "boardSize": 6, "letters": "AB", "minWordLength": 3 }""");
 
         Assert.Equal(10, ConfigStore.Load(path).MaxComboWaves);
+    }
+
+    [Fact]
+    public void Toggles_DefaultTrue_PersistOff_RoundTrip()
+    {
+        // Step 23: both gameplay toggles default on…
+        Assert.True(GameConfig.Default.AllowCombos);
+        Assert.True(GameConfig.Default.AllowBentPaths);
+
+        // …configs written before they existed keep the defaults…
+        var legacyPath = Path.Combine(_dir.Path, "pre-step23.json");
+        File.WriteAllText(legacyPath, """{ "boardSize": 6, "letters": "AB", "minWordLength": 3 }""");
+        var legacy = ConfigStore.Load(legacyPath);
+        Assert.True(legacy.AllowCombos);
+        Assert.True(legacy.AllowBentPaths);
+
+        // …and switching both off survives the save/load round-trip as camelCase JSON.
+        var path = Path.Combine(_dir.Path, "toggles-off.json");
+        ConfigStore.Save(GameConfig.Default with { AllowCombos = false, AllowBentPaths = false }, path);
+
+        var json = File.ReadAllText(path);
+        Assert.Contains("\"allowCombos\": false", json);
+        Assert.Contains("\"allowBentPaths\": false", json);
+
+        var loaded = ConfigStore.Load(path);
+        Assert.False(loaded.AllowCombos);
+        Assert.False(loaded.AllowBentPaths);
     }
 
     [Theory]

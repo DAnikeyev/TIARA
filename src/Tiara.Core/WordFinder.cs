@@ -11,7 +11,9 @@ public sealed record FoundWord(string Word, List<(int Row, int Col)> Path);
 /// or two straight segments: a run in one direction, optionally turning exactly
 /// once (any direction except continuing straight or reversing) and continuing.
 /// The search is pruned by the prefix trie at every step (dead prefix → branch
-/// cut) and never extends a path past <see cref="Trie.MaxDepth"/>.
+/// cut) and never extends a path past <see cref="Trie.MaxDepth"/>. Straight-only
+/// mode (<c>allowBentPaths: false</c>, Step 23) prunes the bend branch entirely,
+/// leaving the 8 straight directions.
 /// </summary>
 /// <remarks>
 /// Anchor handling: a word is kept only when its path covers at least one anchor
@@ -46,8 +48,11 @@ public sealed class WordFinder
     /// along a 1- or 2-segment line whose path covers at least one anchor cell.
     /// A word is recorded the moment its terminal node is reached — it may end
     /// mid-extension while the DFS continues toward longer words on the same line.
+    /// <paramref name="allowBentPaths"/> false (Step 23) prunes the bend branch
+    /// entirely: only straight 8-direction lines are considered.
     /// </summary>
-    public IReadOnlyList<FoundWord> FindWords(Board board, IReadOnlyList<(int Row, int Col)> anchors, int minLength)
+    public IReadOnlyList<FoundWord> FindWords(
+        Board board, IReadOnlyList<(int Row, int Col)> anchors, int minLength, bool allowBentPaths = true)
     {
         ArgumentNullException.ThrowIfNull(board);
         ArgumentNullException.ThrowIfNull(anchors);
@@ -62,7 +67,7 @@ public sealed class WordFinder
             return results;
 
         var anchorSet = new HashSet<(int Row, int Col)>(anchors);
-        new Search(_trie, board, anchorSet, minLength, results).Run();
+        new Search(_trie, board, anchorSet, minLength, allowBentPaths, results).Run();
         return results;
     }
 
@@ -74,17 +79,21 @@ public sealed class WordFinder
         private readonly HashSet<(int Row, int Col)> _anchors;
         private readonly int _minLength;
         private readonly int _maxLength;
+        private readonly bool _allowBent;
         private readonly List<FoundWord> _results;
         private readonly List<(int Row, int Col)> _path = new();
         private int _anchorHits;
 
-        public Search(Trie trie, Board board, HashSet<(int Row, int Col)> anchors, int minLength, List<FoundWord> results)
+        public Search(
+            Trie trie, Board board, HashSet<(int Row, int Col)> anchors, int minLength,
+            bool allowBent, List<FoundWord> results)
         {
             _trie = trie;
             _board = board;
             _anchors = anchors;
             _minLength = minLength;
             _maxLength = trie.MaxDepth;
+            _allowBent = allowBent;
             _results = results;
         }
 
@@ -138,7 +147,8 @@ public sealed class WordFinder
                 Extend(row + DR[dir], col + DC[dir], next, dir, bent);
 
                 // …or bends exactly once (d2 is neither dir nor its opposite, 7-dir).
-                if (!bent)
+                // Straight-only mode (Step 23) never takes the bend branch.
+                if (_allowBent && !bent)
                 {
                     for (var d = 0; d < 8; d++)
                     {

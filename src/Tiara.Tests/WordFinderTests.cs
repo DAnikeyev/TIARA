@@ -126,6 +126,40 @@ public class WordFinderTests
         Assert.Empty(found);
     }
 
+    // ---- bent-path toggle (Step 23) ----------------------------------------
+
+    [Fact]
+    public void BentPathsDisabled_PrunesBendBranch_StraightWordsUnaffected()
+    {
+        // The L-shaped CRANE (row 0 then one bend down column 2).
+        var board = FromRows(
+            "CRAXX",
+            "XXNXX",
+            "XXEXX",
+            "XXXXX",
+            "XXXXX");
+        var finder = Finder("crane");
+
+        // Straight-only mode never takes the bend branch: the L-word is invisible.
+        Assert.Empty(finder.FindWords(board, Anchors((0, 0)), 5, allowBentPaths: false));
+
+        // The default (bent allowed) still finds it — the flag alone changed the answer.
+        var bent = Assert.Single(finder.FindWords(board, Anchors((0, 0)), 5));
+        Assert.Equal("crane", bent.Word);
+        Assert.Equal(new[] { (0, 0), (0, 1), (0, 2), (1, 2), (2, 2) }, bent.Path);
+
+        // A straight word is found identically with the flag off.
+        var straight = FromRows(
+            "CRANE",
+            "XXXXX",
+            "XXXXX",
+            "XXXXX",
+            "XXXXX");
+        var straightWord = Assert.Single(finder.FindWords(straight, Anchors((0, 0)), 5, allowBentPaths: false));
+        Assert.Equal("crane", straightWord.Word);
+        Assert.Equal(new[] { (0, 0), (0, 1), (0, 2), (0, 3), (0, 4) }, straightWord.Path);
+    }
+
     // ---- dictionary / length restrictions ----------------------------------
 
     [Fact]

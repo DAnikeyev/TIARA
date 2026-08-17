@@ -6,6 +6,8 @@
   "seed": null,
   "spawnAttempts": 60,
   "maxComboWaves": 10,
+  "allowCombos": true,
+  "allowBentPaths": true,
   "animationMs": {
     "swap": 180,
     "remove": 220,

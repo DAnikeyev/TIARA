@@ -23,6 +23,8 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Board size (3–20):"
@@ -90,6 +92,13 @@
                     <TextBox x:Name="SpawnMsBox" Width="56" />
                 </StackPanel>
             </StackPanel>
+
+            <CheckBox x:Name="AllowCombosBox" Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3"
+                      Content="Allow combos (cascade chains)" Margin="0,8,0,0" VerticalAlignment="Center"
+                      ToolTip="Unchecked = each move resolves a single wave only: no chain reactions after falls and spawns, and words left on the board stay until a later swap clears them." />
+            <CheckBox x:Name="AllowBentPathsBox" Grid.Row="9" Grid.Column="0" Grid.ColumnSpan="3"
+                      Content="Allow bent (L-shaped) word paths" Margin="0,4,0,0" VerticalAlignment="Center"
+                      ToolTip="Unchecked = words count only along straight lines (horizontal, vertical, diagonal), never one-bend L-shapes." />
         </Grid>
 
         <!-- Inline validation message; MinHeight keeps the layout stable when it appears. -->
