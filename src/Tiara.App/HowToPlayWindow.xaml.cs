@@ -20,7 +20,8 @@ public partial class HowToPlayWindow : Window
             "straight or one-bend path through the two swapped tiles clears those tiles and scores; " +
             "a swap that forms no word simply slides back.\n\n" +
             "Cleared tiles fall down and new ones drop in from above. Words that the fall completes " +
-            "clear as well — every extra chain wave multiplies that wave's score (×2, ×3, …).\n\n" +
+            "clear as well — every extra chain wave multiplies that wave's score (×2, ×3, …). " +
+            "Chains are capped at 10 combo waves.\n\n" +
             "Shortcuts: R deals a new board, S shuffles the letters. While a move is animating, " +
             "a click anywhere skips to its end.";
     }

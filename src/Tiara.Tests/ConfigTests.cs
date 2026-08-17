@@ -46,6 +46,7 @@ public class ConfigTests : IDisposable
         Assert.Contains("\"wordListPath\": \"data/words-10k.txt\"", json);
         Assert.Contains("\"seed\": null", json);
         Assert.Contains("\"spawnAttempts\": 60", json);
+        Assert.Contains("\"maxComboWaves\": 10", json);
         Assert.Contains("\"animationMs\"", json);
         Assert.Contains("\"swap\": 180", json);
     }
@@ -72,6 +73,17 @@ public class ConfigTests : IDisposable
         Assert.Equal(GameConfig.Default with { BoardSize = 5, Seed = 77 }, loaded);
     }
 
+    [Fact]
+    public void Load_OmittedMaxComboWaves_DefaultsToTen()
+    {
+        // Step 17: configs written before the combo cap existed have no
+        // maxComboWaves member — they must load with the default cap of 10.
+        var path = Path.Combine(_dir.Path, "pre-step17.json");
+        File.WriteAllText(path, """{ "boardSize": 6, "letters": "AB", "minWordLength": 3 }""");
+
+        Assert.Equal(10, ConfigStore.Load(path).MaxComboWaves);
+    }
+
     [Theory]
     [InlineData("""{ "boardSize": 2 }""", "BoardSize")]
     [InlineData("""{ "boardSize": 21 }""", "BoardSize")]
@@ -82,6 +94,8 @@ public class ConfigTests : IDisposable
     [InlineData("""{ "letters": "AB-DEF" }""", "Letters")]
     [InlineData("""{ "minWordLength": 2 }""", "MinWordLength")]
     [InlineData("""{ "boardSize": 8, "minWordLength": 17 }""", "MinWordLength")]
+    [InlineData("""{ "maxComboWaves": 0 }""", "MaxComboWaves")]
+    [InlineData("""{ "maxComboWaves": 1001 }""", "MaxComboWaves")]
     public void Load_InvalidValues_ThrowConfigException(string json, string messageFragment)
     {
         var path = Path.Combine(_dir.Path, "invalid.json");

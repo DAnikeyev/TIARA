@@ -85,7 +85,10 @@ public sealed record MoveFinished(MoveResult Result) : IEngineEvent;
 
 /// <summary>
 /// A move's outcome. <see cref="ComboDepth"/> counts the combo waves beyond the
-/// first (0 = single-wave move). <see cref="Score"/> is the engine's cumulative
-/// score after the move — unchanged for a failed swap.
+/// first (0 = single-wave move) and is capped at
+/// <see cref="GameConfig.MaxComboWaves"/> — the engine stops starting waves there,
+/// so even a board that would cascade forever ends with a normal MoveFinished.
+/// <see cref="Score"/> is the engine's cumulative score after the move — unchanged
+/// for a failed swap.
 /// </summary>
 public sealed record MoveResult(bool Success, int WordsFormed, int ComboDepth, int Score);

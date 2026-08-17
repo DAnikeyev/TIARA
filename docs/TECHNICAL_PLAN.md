@@ -95,8 +95,9 @@ Trie pruning means dead-end prefixes cut entire branches; cost is tiny for N=8, 
 ApplySwap → FindWords(changedCells)
   if none → RevertSwap (emit SwapReverted) → done
   else → remove, fall, spawn → FindWords(all cells that moved or spawned)
-       → repeat (combo counter++) until no words → done
+       → repeat (combo counter++) until no words or combo cap reached → done
 ```
+The loop is **capped** (Step 17): at most `maxComboWaves` combo waves (waves beyond the first) play per move — total waves ≤ `1 + maxComboWaves` (default 10, editable in Settings, [1..1000]). A pathological board (e.g. a one-letter alphabet with short dictionary words) that would cascade forever simply stops there; the final board is whatever the last completed wave produced and the event log still ends with `MoveFinished`. `ComboDepth` reported to the UI is therefore ≤ `maxComboWaves` (the combo indicator tops out at ×(maxComboWaves + 1)).
 The engine is **stateless per move**: it takes a board, returns an `EngineResult` containing the ordered event list + final board. The UI plays events sequentially as animations; the model does not wait for animations.
 
 ### Dictionary

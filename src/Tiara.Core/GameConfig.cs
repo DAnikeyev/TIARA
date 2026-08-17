@@ -24,6 +24,13 @@ public sealed record GameConfig
     /// <summary>Board-generation retries until a board with at least one valid swap is found.</summary>
     public int SpawnAttempts { get; init; } = 60;
 
+    /// <summary>
+    /// How many combo waves (cascade waves beyond the first) a single move may play
+    /// before the engine stops starting new waves — the guarantee that no cascade
+    /// runs forever. Must be in [1, 1000].
+    /// </summary>
+    public int MaxComboWaves { get; init; } = 10;
+
     /// <summary>Animation durations in milliseconds, read by the UI when playing engine events.</summary>
     public AnimationTimings AnimationMs { get; init; } = new();
 
@@ -33,7 +40,8 @@ public sealed record GameConfig
     /// <summary>
     /// Throws <see cref="ConfigException"/> with a clear message when any rule is violated:
     /// BoardSize in [3, 20]; Letters non-empty and containing only A–Z
-    /// (after upper-case normalization); MinWordLength in [3, BoardSize*2].
+    /// (after upper-case normalization); MinWordLength in [3, BoardSize*2];
+    /// MaxComboWaves in [1, 1000].
     /// </summary>
     public void Validate()
     {
@@ -53,6 +61,10 @@ public sealed record GameConfig
         if (MinWordLength < 3 || MinWordLength > BoardSize * 2)
             throw new ConfigException(
                 $"MinWordLength must be between 3 and BoardSize*2 ({BoardSize * 2}), but was {MinWordLength}.");
+
+        if (MaxComboWaves < 1 || MaxComboWaves > 1000)
+            throw new ConfigException(
+                $"MaxComboWaves must be between 1 and 1000, but was {MaxComboWaves}.");
     }
 }
 

@@ -238,6 +238,111 @@ public class GameEngineTests
         Assert.Equal(25, engine.Board.Cells.Count());
     }
 
+    // ---- combo cap (Step 17) --------------------------------------------------
+
+    /// <summary>
+    /// The pathological engine: 5×5 all 'A', alphabet "A", MinWordLength 3, a
+    /// one-word "aaa" dictionary. After every wave's gravity+spawn the board is
+    /// again nothing but A's, and any anchor sits in a 3-A line — so every cascade
+    /// (swap or shuffle) provably finds new words forever. Exactly the case the
+    /// combo cap exists for.
+    /// </summary>
+    private static GameEngine PathologicalEngine(int maxComboWaves = 10) =>
+        new(
+            GameConfig.Default with
+            {
+                BoardSize = 5,
+                Letters = "A",
+                MinWordLength = 3,
+                MaxComboWaves = maxComboWaves,
+            },
+            Finder("aaa"),
+            new StandardRandom(17),
+            FromRows("AAAAA", "AAAAA", "AAAAA", "AAAAA", "AAAAA"));
+
+    [Fact]
+    public void TrySwap_PathologicalEndlessCascade_TerminatesAtDefaultCap()
+    {
+        var engine = PathologicalEngine();
+
+        var events = engine.TrySwap((0, 0), (0, 1)); // would cascade forever un-capped
+
+        // Exactly the allowed waves: the first + MaxComboWaves combo waves — the
+        // natural wave count is infinite, so min(natural, 1 + cap) = 1 + cap.
+        Assert.Equal(1 + engine.Config.MaxComboWaves, events.Count(e => e is WaveStarted));
+        Assert.Equal(11, events.Count(e => e is WaveStarted)); // the default cap is 10
+        Assert.Equal(
+            Enumerable.Range(0, 11),
+            events.OfType<WaveStarted>().Select(w => w.Index));
+
+        // The log ends as usual even though the cascade was truncated.
+        var finished = Assert.IsType<MoveFinished>(events[^1]);
+        Assert.True(finished.Result.Success);
+        Assert.Equal(engine.Config.MaxComboWaves, finished.Result.ComboDepth);
+        Assert.True(finished.Result.WordsFormed > 11);
+
+        // Board invariants hold on the truncated cascade's final board: N² tiles,
+        // every letter from the (one-letter) alphabet.
+        Assert.Equal(25, engine.Board.Cells.Count());
+        Assert.All(engine.Board.Cells, c => Assert.Equal('A', c.Tile.Letter));
+    }
+
+    [Fact]
+    public void TrySwap_PathologicalEndlessCascade_CustomCapHonored()
+    {
+        var engine = PathologicalEngine(maxComboWaves: 2);
+
+        var events = engine.TrySwap((0, 0), (0, 1));
+
+        Assert.Equal(3, events.Count(e => e is WaveStarted)); // 1 first wave + 2 combo waves
+        var finished = Assert.IsType<MoveFinished>(events[^1]);
+        Assert.Equal(2, finished.Result.ComboDepth);
+        Assert.Equal(25, engine.Board.Cells.Count());
+        Assert.All(engine.Board.Cells, c => Assert.Equal('A', c.Tile.Letter));
+    }
+
+    [Fact]
+    public void Shuffle_PathologicalEndlessCascade_TerminatesAtCap()
+    {
+        var engine = PathologicalEngine();
+
+        var events = engine.Shuffle();
+
+        // The shuffle's auto-clear cascade runs through the same capped loop.
+        Assert.Equal(1 + engine.Config.MaxComboWaves, events.Count(e => e is WaveStarted));
+        var finished = Assert.IsType<MoveFinished>(events[^1]);
+        Assert.True(finished.Result.Success);
+        Assert.Equal(engine.Config.MaxComboWaves, finished.Result.ComboDepth);
+        Assert.Equal(25, engine.Board.Cells.Count());
+        Assert.All(engine.Board.Cells, c => Assert.Equal('A', c.Tile.Letter));
+    }
+
+    [Fact]
+    public void TrySwap_CapLargerThanNaturalCascade_PlaysEveryNaturalWave()
+    {
+        // WordWaitingBoard's CRANE move cascades exactly one wave (the spawns are
+        // all Q, and no Q word exists) — a cap of 1 still allows 2 waves, so the
+        // min(natural, 1 + cap) rule plays the natural 1 and truncates nothing.
+        var engine = new GameEngine(
+            GameConfig.Default with
+            {
+                BoardSize = 5,
+                Letters = "Q",
+                MinWordLength = 5,
+                MaxComboWaves = 1,
+            },
+            Finder("crane"),
+            new StandardRandom(1),
+            WordWaitingBoard());
+
+        var events = engine.TrySwap((2, 1), (3, 1));
+
+        Assert.Single(events.Where(e => e is WaveStarted));
+        Assert.Equal(
+            new MoveResult(Success: true, WordsFormed: 1, ComboDepth: 0, Score: 5),
+            ((MoveFinished)events[^1]).Result);
+    }
+
     // ---- tile id invariants ---------------------------------------------------
 
     [Fact]

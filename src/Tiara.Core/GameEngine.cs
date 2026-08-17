@@ -3,8 +3,11 @@ namespace Tiara.Core;
 /// <summary>
 /// Drives the full move pipeline: swap → find words through the swapped cells →
 /// remove → gravity → spawn → re-find through every cell that moved or spawned,
-/// repeating while new words appear (combo waves). Each move returns its ordered
-/// event log for the UI to animate; the engine itself never waits on animations.
+/// repeating while new words appear (combo waves) — but never endlessly: after
+/// <see cref="GameConfig.MaxComboWaves"/> combo waves (waves beyond the first)
+/// the cascade stops and the board keeps whatever the last wave produced.
+/// Each move returns its ordered event log for the UI to animate; the engine
+/// itself never waits on animations.
 /// </summary>
 /// <remarks>
 /// Board-generation retry lives here, not in <see cref="BoardGenerator"/>: the
@@ -198,7 +201,12 @@ public sealed class GameEngine
     /// their tiles, apply gravity, spawn into the top gaps and re-anchor at every
     /// cell that moved or spawned this wave. Wave scoring: each wave adds the sum of
     /// its word lengths multiplied by (1 + wave index), so combos pay double, triple…
-    /// Returns (total words formed, combo depth = waves beyond the first).
+    /// The loop is capped: once <see cref="GameConfig.MaxComboWaves"/> combo waves
+    /// (waves beyond the first) have played, no new wave starts — a pathological
+    /// board can never cascade forever, and the final board is simply whatever the
+    /// last completed wave produced.
+    /// Returns (total words formed, combo depth = waves beyond the first, at most
+    /// <see cref="GameConfig.MaxComboWaves"/>).
     /// </summary>
     private (int WordsFormed, int ComboDepth) RunCascade(
         List<IEngineEvent> events, IReadOnlyList<(int Row, int Col)> anchors)
@@ -209,6 +217,11 @@ public sealed class GameEngine
 
         while (true)
         {
+            // Combo cap (Step 17): wave indices 1..MaxComboWaves are the combo waves,
+            // so once wave exceeds the cap no new wave starts — the cascade ends here.
+            if (wave > Config.MaxComboWaves)
+                break;
+
             var words = Finder.FindWords(Board, currentAnchors, Config.MinWordLength);
             if (words.Count == 0)
                 break;

@@ -22,6 +22,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Board size (3–20):"
@@ -61,10 +62,16 @@
             <TextBox x:Name="SpawnAttemptsBox" Grid.Row="5" Grid.Column="1" Width="70"
                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" />
 
-            <TextBlock Grid.Row="6" Grid.Column="0" Text="Animation (ms):"
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="Max combo waves (1–1000):"
+                       VerticalAlignment="Center" Margin="0,4,8,4"
+                       ToolTip="How many chain waves beyond the first a cascade may play before the board settles — the guarantee that no cascade runs forever." />
+            <TextBox x:Name="MaxComboWavesBox" Grid.Row="6" Grid.Column="1" Width="70"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" />
+
+            <TextBlock Grid.Row="7" Grid.Column="0" Text="Animation (ms):"
                        VerticalAlignment="Center" Margin="0,4,8,4"
                        ToolTip="Effect durations: swap slide, removal fade, falls, spawn drop-ins." />
-            <StackPanel Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal"
+            <StackPanel Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal"
                         VerticalAlignment="Center">
                 <StackPanel Margin="0,4,10,4">
                     <TextBlock Text="Swap" Foreground="#666666" FontSize="11" Margin="0,0,0,1" />

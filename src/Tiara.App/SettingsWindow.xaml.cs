@@ -32,6 +32,7 @@ public partial class SettingsWindow : Window
         WordListBox.Text = current.WordListPath;
         SeedBox.Text = current.Seed?.ToString() ?? string.Empty;
         SpawnAttemptsBox.Text = current.SpawnAttempts.ToString();
+        MaxComboWavesBox.Text = current.MaxComboWaves.ToString();
         SwapMsBox.Text = current.AnimationMs.Swap.ToString();
         RemoveMsBox.Text = current.AnimationMs.Remove.ToString();
         FallMsBox.Text = current.AnimationMs.Fall.ToString();
@@ -123,6 +124,9 @@ public partial class SettingsWindow : Window
         if (!TryParseIntInRange(SpawnAttemptsBox, "Spawn attempts", 1, MaxSpawnAttempts, out var spawnAttempts, out error))
             return false;
 
+        if (!TryParseIntInRange(MaxComboWavesBox, "Max combo waves", 1, 1000, out var maxComboWaves, out error))
+            return false;
+
         if (!TryParseIntInRange(SwapMsBox, "Swap animation", 0, MaxTimingMs, out var swapMs, out error))
             return false;
         if (!TryParseIntInRange(RemoveMsBox, "Remove animation", 0, MaxTimingMs, out var removeMs, out error))
@@ -140,6 +144,7 @@ public partial class SettingsWindow : Window
             WordListPath = wordListPath,
             Seed = seed,
             SpawnAttempts = spawnAttempts,
+            MaxComboWaves = maxComboWaves,
             AnimationMs = new AnimationTimings { Swap = swapMs, Remove = removeMs, Fall = fallMs, Spawn = spawnMs },
         };
 

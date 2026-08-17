@@ -5,6 +5,7 @@
   "wordListPath": "data/words-10k.txt",
   "seed": null,
   "spawnAttempts": 60,
+  "maxComboWaves": 10,
   "animationMs": {
     "swap": 180,
     "remove": 220,
