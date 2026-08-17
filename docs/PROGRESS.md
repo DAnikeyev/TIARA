@@ -14,6 +14,12 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ✅ done | `576ec70` |
 | 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ✅ done | `a77e7dd` |
 | 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ✅ done | `bf8de69` |
+| 09 | `09-UI-MENU-HELP.md` | Menu bar (Game/Help), How-to-Play & About, status bar | ⬜ pending | — |
+| 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop | ⬜ pending | — |
+| 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ⬜ pending | — |
+| 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ⬜ pending | — |
+| 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ⬜ pending | — |
+| 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 

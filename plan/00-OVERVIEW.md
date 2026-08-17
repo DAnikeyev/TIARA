@@ -27,3 +27,22 @@ Read `docs/TECHNICAL_PLAN.md` first — it defines the architecture, repo layout
 - `Tiara.Core` must never reference UI assemblies.
 - Commit at the end of each step with message `step NN: <title>`.
 - If a step discovers a design gap, update `docs/TECHNICAL_PLAN.md` in the same commit.
+
+## Phase 2 — UI / menu / visual gameplay improvements (steps 09–14)
+
+One problem per step, same rules as Phase 1 (independent steps, verifiable checkpoints,
+one commit each). Steps 09–14 focus on the app, not the model: only Step 12 adds a
+small Core feature (`FindAnyValidSwap`), everything else is Tiara.App.
+
+| # | File | Deliverable | Checkpoint |
+|---|------|-------------|------------|
+| 09 | `09-UI-MENU-HELP.md` | Menu bar (Game/Help), How-to-Play & About, status bar | Build/tests green; headless menu-structure harness |
+| 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop, panel polish | Build/tests green; headless visual-state harness |
+| 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word+score popups, combo banner, score count-up | Build/tests green; popup lifecycle harness |
+| 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint (H), swap-target affordance, move counter | Tests green (+≥3 Core); hint/affordance harness |
+| 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose at startup/settings | Build/tests green; dispatcher-pump harness |
+| 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | Build/tests green; ScoreStore harness |
+
+Because no automated eyes watch a GUI, every step compensates with a **temporary
+headless harness** (built outside the repo, run, then deleted) that drives the real
+controls on a Dispatcher STA thread; visual *feel* items stay on a human checklist.
