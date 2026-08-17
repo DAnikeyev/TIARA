@@ -21,20 +21,45 @@ public static class AppConfigLoader
     public static string UserConfigPath { get; } = Path.Combine(UserConfigDirectory, "config.json");
 
     /// <summary>
+    /// The dictionary that was the shipped default before Step 19 (<c>words-game.txt</c>
+    /// replaced it). Configs pinned to exactly this path are treated as "not customized"
+    /// so they pick up the new default instead of the tiny legacy list.
+    /// </summary>
+    public const string LegacyDefaultWordListPath = "data/words-10k.txt";
+
+    /// <summary>
     /// Loads the effective configuration: the shipped defaults, replaced by the user
     /// file when one exists. Missing files are not errors (defaults apply); files that
     /// are invalid JSON or violate a validation rule throw <see cref="ConfigException"/>
     /// for the caller (startup) to surface. A user file that omits members gets
     /// <see cref="GameConfig.Default"/> values for them, which equal the shipped defaults.
     /// </summary>
+    /// <remarks>
+    /// Step 19 migration: a config whose <see cref="GameConfig.WordListPath"/> equals
+    /// <see cref="LegacyDefaultWordListPath"/> exactly (the Step 04–18 shipped default,
+    /// whether it came from an old default file or a user config saved back in that era)
+    /// resolves to the new default — the user never chose that path, it chose them.
+    /// Any other path (the legacy list re-selected deliberately, <c>words-full.txt</c>,
+    /// a custom file) is respected as-is.
+    /// </remarks>
     public static GameConfig LoadEffective()
     {
-        var config = ConfigStore.Load(DefaultConfigPath);
+        var config = MigrateLegacyWordList(ConfigStore.Load(DefaultConfigPath));
         if (File.Exists(UserConfigPath))
-            config = ConfigStore.Load(UserConfigPath);
+            config = MigrateLegacyWordList(ConfigStore.Load(UserConfigPath));
 
         return config;
     }
+
+    /// <summary>
+    /// Rewrites the pre-Step-19 default word-list path (<see cref="LegacyDefaultWordListPath"/>,
+    /// exact match) to the current <see cref="GameConfig.Default"/> path; every other
+    /// path passes through untouched.
+    /// </summary>
+    private static GameConfig MigrateLegacyWordList(GameConfig config) =>
+        string.Equals(config.WordListPath, LegacyDefaultWordListPath, StringComparison.Ordinal)
+            ? config with { WordListPath = GameConfig.Default.WordListPath }
+            : config;
 
     /// <summary>The shipped default config, next to the exe (data folder copied by the csproj).</summary>
     public static string DefaultConfigPath { get; } = Path.Combine(

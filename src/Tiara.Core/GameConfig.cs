@@ -15,8 +15,12 @@ public sealed record GameConfig
     /// <summary>Minimum length for a swap to count as a word. Must be in [3, BoardSize*2].</summary>
     public int MinWordLength { get; init; } = 5;
 
-    /// <summary>Path to the word list the trie is built from (relative to the app working directory).</summary>
-    public string WordListPath { get; init; } = "data/words-10k.txt";
+    /// <summary>
+    /// Path to the word list the trie is built from (relative to the app working directory).
+    /// Defaults to the game-grade dictionary (Step 19): popular words, frequency-ranked,
+    /// proper names structurally excluded — see <c>tools/make-wordlist.ps1</c>.
+    /// </summary>
+    public string WordListPath { get; init; } = "data/words-game.txt";
 
     /// <summary>Random seed for reproducible boards; <c>null</c> = new random seed each run.</summary>
     public int? Seed { get; init; }

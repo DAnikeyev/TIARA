@@ -52,4 +52,42 @@ public class DictionaryServiceTests : IDisposable
         var path = Path.Combine(_dir.Path, "nope.txt");
         Assert.Throws<FileNotFoundException>(() => new DictionaryService(path));
     }
+
+    /// <summary>
+    /// The Step 19 game-grade contract for the shipped default dictionary
+    /// (<c>data/words-game.txt</c>): game-sized (≥ 25k words, target 30k–60k),
+    /// loaded word-for-word (every committed line is a distinct valid word), with
+    /// the popular keepers in and the proper names out.
+    /// </summary>
+    [Fact]
+    public void Load_CommittedGameList_MatchesFileAndGameGradeContract()
+    {
+        var path = FindRepoFile(Path.Combine("data", "words-game.txt"));
+
+        var service = new DictionaryService(path);
+
+        var lines = File.ReadLines(path).Select(l => l.Trim()).ToList();
+        Assert.InRange(service.Count, 25_000, 60_000);
+        Assert.Equal(lines.Count, service.Count);             // every line loads, none dedupe away
+        Assert.Equal(lines.ToHashSet(), service.Words.ToHashSet());
+
+        var words = service.Words.ToHashSet();
+        foreach (var keeper in new[] { "tiara", "laser", "crane", "tools", "stone" })
+            Assert.Contains(keeper, words);
+        foreach (var name in new[] { "ohio", "texas", "london", "paris", "john", "mary" })
+            Assert.DoesNotContain(name, words);
+    }
+
+    /// <summary>Finds a repo file by walking up from the test output directory.</summary>
+    private static string FindRepoFile(string relative)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, relative);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        throw new InvalidOperationException($"Could not locate '{relative}' above {AppContext.BaseDirectory}");
+    }
 }

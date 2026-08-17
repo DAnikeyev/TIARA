@@ -43,7 +43,7 @@ public class ConfigTests : IDisposable
         Assert.Contains("\"boardSize\": 8", json);
         Assert.Contains("\"letters\": \"EEEEAAAIIOTNNSSRR\"", json);
         Assert.Contains("\"minWordLength\": 5", json);
-        Assert.Contains("\"wordListPath\": \"data/words-10k.txt\"", json);
+        Assert.Contains("\"wordListPath\": \"data/words-game.txt\"", json);
         Assert.Contains("\"seed\": null", json);
         Assert.Contains("\"spawnAttempts\": 60", json);
         Assert.Contains("\"maxComboWaves\": 10", json);

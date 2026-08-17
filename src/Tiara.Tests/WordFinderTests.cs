@@ -280,14 +280,15 @@ public class WordFinderTests
 
     /// <summary>
     /// The engine's hot path after a swap: all 112 orthogonally adjacent pairs on a
-    /// random 8×8 board as anchor sets, trie from data/words-10k.txt. Must stay far
+    /// random 8×8 board as anchor sets, trie from the default data/words-game.txt
+    /// (Step 19: the game-grade dictionary, ~3.3× the legacy 10k trie). Must stay far
     /// below the 500 ms budget (typical run is a few tens of milliseconds).
     /// </summary>
     [Fact]
     public void Perf_AllAdjacentSwapAnchorsOnRandom8x8_CompletesUnderBudget()
     {
-        var trie = new DictionaryService(FindRepoFile("data", "words-10k.txt")).Trie;
-        Assert.True(trie.Count > 5_000, "sanity: the 10k word list loaded");
+        var trie = new DictionaryService(FindRepoFile("data", "words-game.txt")).Trie;
+        Assert.True(trie.Count > 25_000, "sanity: the game word list loaded");
 
         var cfg = GameConfig.Default with { BoardSize = 8, MinWordLength = 5, Seed = 20260817 };
         var board = new BoardGenerator().Generate(cfg, new StandardRandom(cfg.Seed!.Value));
