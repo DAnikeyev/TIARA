@@ -40,6 +40,18 @@ namespace Tiara.App;
 /// pulses — fire-and-forget, never locking input, and generation-guarded so it can
 /// never race a move's own glow animations.
 /// </remarks>
+/// <remarks>
+/// Step 14 adds the long-lived banners (<see cref="ShowNewBestBanner"/>,
+/// <see cref="ShowRoundOverBanner"/>): built from the same
+/// <see cref="PopupLabel"/> machinery (measure → center → track → self-retire),
+/// but tracked separately from the move popups, because their dismissal policy
+/// differs — a banner must survive the end of the move's playback (it is spawned
+/// from <c>MoveFinished</c>, whose playback-finally sweeps the popups) and a skip
+/// click (the impatient player still deserves the summary). Only the wholesale
+/// re-render of <see cref="RenderBoard"/> — restart, shuffle, settings — clears
+/// banners (<see cref="ClearBanners"/>), which is exactly the "dismissed by any
+/// restart/shuffle" contract.
+/// </remarks>
 public sealed class BoardControl : Canvas
 {
     /// <summary>Checkerboard shade on even (row + col) cells.</summary>
@@ -57,6 +69,15 @@ public sealed class BoardControl : Canvas
     /// <summary>Lifetime of the combo banner (fade in place), in ms.</summary>
     private const int ComboBannerMs = 500;
 
+    /// <summary>Lifetime of the "New best!" banner (Step 14), in ms — longer than a
+    /// combo flash, short enough to clear before the next record.</summary>
+    private const int NewBestBannerMs = 1600;
+
+    /// <summary>Lifetime of the dead-board round summary banner (Step 14), in ms —
+    /// generous, since it is the round's closing moment; the next re-render (restart/
+    /// shuffle) clears it earlier when the player moves on.</summary>
+    private const int RoundOverBannerMs = 5000;
+
     /// <summary>Hint flash rhythm (Step 12): pulse count × pulse duration, in ms.</summary>
     private const int HintPulses = 3;
 
@@ -73,6 +94,13 @@ public sealed class BoardControl : Canvas
 
     /// <summary>The live popup overlays (word popups, combo banner); empty while idle.</summary>
     private readonly List<PopupLabel> _popups = new();
+
+    /// <summary>
+    /// The live banners (Step 14: "New best!", round-over summary) — same visuals as
+    /// popups, but they outlive a move's playback and are swept only by the wholesale
+    /// re-render (<see cref="ClearBanners"/>).
+    /// </summary>
+    private readonly List<PopupLabel> _banners = new();
 
     /// <summary>The swap-target outlines currently on the canvas, with their cells.</summary>
     private readonly List<(int Row, int Col, Border Outline)> _affordances = new();
@@ -134,6 +162,7 @@ public sealed class BoardControl : Canvas
         ArgumentNullException.ThrowIfNull(board);
 
         ClearPopups();
+        ClearBanners(); // the round-over banner dies with the board it summarized
         _board = board;
         _selected = null;
         _dragAnchor = null;
@@ -338,6 +367,9 @@ public sealed class BoardControl : Canvas
     /// <summary>Snapshot of the live popup overlays (assertions, tests).</summary>
     public IReadOnlyList<PopupLabel> Popups => _popups.ToList();
 
+    /// <summary>Snapshot of the live banners (assertions, tests) — the Step 14 new-best and round-over overlays.</summary>
+    public IReadOnlyList<PopupLabel> Banners => _banners.ToList();
+
     /// <summary>
     /// Spawns a word popup (<c>WORD +points</c>) centered on <paramref name="centroid"/>
     /// — the pixel center of the word's removed cells. It floats up
@@ -355,53 +387,96 @@ public sealed class BoardControl : Canvas
         ShowPopup(PopupLabel.Combo(wave), new Point(Width / 2, Height / 2), ComboBannerMs, risePx: 0);
 
     /// <summary>
+    /// The Step 14 score-record flash: <c>NEW BEST!</c> dead center on the board,
+    /// fading in place over <see cref="NewBestBannerMs"/>. Tracked as a banner, so
+    /// it survives the end of the recording move's playback and is cleared only by
+    /// the next wholesale re-render.
+    /// </summary>
+    public PopupLabel ShowNewBestBanner() =>
+        ShowBanner(PopupLabel.NewBest(), new Point(Width / 2, Height / 2), NewBestBannerMs);
+
+    /// <summary>
+    /// The Step 14 dead-board round summary: a two-line banner (headline over the
+    /// closing numbers) below the board's center, fading over
+    /// <see cref="RoundOverBannerMs"/> or swept by the next re-render — whichever
+    /// comes first. Placed low so it never covers a "New best!" banner earned by the
+    /// same final move.
+    /// </summary>
+    public PopupLabel ShowRoundOverBanner(string headline, string summary) =>
+        ShowBanner(PopupLabel.RoundOver(headline, summary),
+            new Point(Width / 2, Height / 2 + Height / 5), RoundOverBannerMs);
+
+    /// <summary>
     /// The shared spawn path: measure, center on <paramref name="center"/>, add on top
     /// of everything else, track — then play the popup's life and take it off again
     /// when the animation (or a sweep) is done.
     /// </summary>
-    private PopupLabel ShowPopup(PopupLabel popup, Point center, int durationMs, double risePx)
+    private PopupLabel ShowPopup(PopupLabel popup, Point center, int durationMs, double risePx) =>
+        SpawnOverlay(_popups, popup, center, durationMs, risePx);
+
+    /// <summary>The banner spawn path — identical mechanics, separate tracking (see <see cref="_banners"/>).</summary>
+    private PopupLabel ShowBanner(PopupLabel banner, Point center, int durationMs) =>
+        SpawnOverlay(_banners, banner, center, durationMs, risePx: 0);
+
+    /// <summary>Spawn core shared by popups and banners: measure, center, add, track, retire.</summary>
+    private PopupLabel SpawnOverlay(List<PopupLabel> track, PopupLabel overlay, Point center, int durationMs, double risePx)
     {
-        popup.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        SetLeft(popup, center.X - popup.DesiredSize.Width / 2);
-        SetTop(popup, center.Y - popup.DesiredSize.Height / 2);
-        Children.Add(popup);
-        _popups.Add(popup);
-        _ = RetireWhenDoneAsync(popup, durationMs, risePx);
-        return popup;
+        overlay.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        SetLeft(overlay, center.X - overlay.DesiredSize.Width / 2);
+        SetTop(overlay, center.Y - overlay.DesiredSize.Height / 2);
+        Children.Add(overlay);
+        track.Add(overlay);
+        _ = RetireWhenDoneAsync(track, overlay, durationMs, risePx);
+        return overlay;
     }
 
     /// <summary>
-    /// The popup's self-retirement: wait out the float-and-fade (animations tick on
+    /// The overlay's self-retirement: wait out the float-and-fade (animations tick on
     /// the dispatcher, so this resumes on the UI thread), then untrack. If a sweep
-    /// removed the popup meanwhile, <see cref="RemovePopup"/> is simply a no-op.
+    /// removed the overlay meanwhile, the removal is simply a no-op.
     /// </summary>
-    private async Task RetireWhenDoneAsync(PopupLabel popup, int durationMs, double risePx)
+    private async Task RetireWhenDoneAsync(List<PopupLabel> track, PopupLabel overlay, int durationMs, double risePx)
     {
-        await popup.PlayAsync(durationMs, risePx);
-        RemovePopup(popup);
+        await overlay.PlayAsync(durationMs, risePx);
+        RemoveFrom(track, overlay);
     }
 
     /// <summary>
     /// Takes one popup off the canvas and out of the tracking list, stopping any
     /// still-running clocks; no-op for unknown (already removed) popups.
     /// </summary>
-    internal void RemovePopup(PopupLabel popup)
+    internal void RemovePopup(PopupLabel popup) => RemoveFrom(_popups, popup);
+
+    /// <summary>The shared removal: untrack, fast-forward any live clocks, take off the canvas.</summary>
+    private void RemoveFrom(List<PopupLabel> track, PopupLabel overlay)
     {
-        if (!_popups.Remove(popup))
+        if (!track.Remove(overlay))
             return;
 
-        popup.FastForward(); // a popup removed mid-flight must not keep a live clock
-        Children.Remove(popup);
+        overlay.FastForward(); // an overlay removed mid-flight must not keep a live clock
+        Children.Remove(overlay);
     }
 
     /// <summary>
     /// Removes every popup instantly — the skip-click/cancel path, the end of every
     /// playback (a popup never survives its move), and the wholesale re-render.
+    /// Banners are deliberately untouched: see <see cref="ClearBanners"/>.
     /// </summary>
     internal void ClearPopups()
     {
         while (_popups.Count > 0)
-            RemovePopup(_popups[0]);
+            RemoveFrom(_popups, _popups[0]);
+    }
+
+    /// <summary>
+    /// Removes every banner instantly — the banners' dismissal path, called from the
+    /// wholesale re-render (<see cref="RenderBoard"/>): a restart, shuffle or
+    /// settings change retires any live "New best!" or round-over summary.
+    /// </summary>
+    internal void ClearBanners()
+    {
+        while (_banners.Count > 0)
+            RemoveFrom(_banners, _banners[0]);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)

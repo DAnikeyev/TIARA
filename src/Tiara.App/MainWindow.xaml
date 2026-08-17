@@ -130,6 +130,8 @@
                 <MenuItem Header="Hint" InputGestureText="H" Click="OnHintClick" />
                 <MenuItem Header="Settings…" Click="OnSettingsClick" />
                 <Separator />
+                <MenuItem Header="Reset High Score…" Click="OnResetHighScoreClick" />
+                <Separator />
                 <MenuItem Header="Exit" Click="OnExitClick" />
             </MenuItem>
             <MenuItem Header="Help">
@@ -137,9 +139,10 @@
                 <MenuItem Header="About…" Click="OnAboutClick" />
             </MenuItem>
         </Menu>
-        <!-- Status bar (one bar total): score / combo / words / moves on the left,
-             the keyboard cheatsheet and the dead-board hint (hidden while a valid
-             swap exists) on the right. -->
+        <!-- Status bar (one bar total): score / combo / words / moves / best score on
+             the left (Best is the all-time record and survives round resets), the
+             keyboard cheatsheet and the dead-board hint (hidden while a valid swap
+             exists) on the right. -->
         <StatusBar DockPanel.Dock="Bottom">
             <StatusBar.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -156,6 +159,9 @@
                     <TextBlock x:Name="WordsText" Text="0" FontWeight="Bold" MinWidth="24" />
                     <TextBlock Text="Moves:" Margin="12,0,0,0" />
                     <TextBlock x:Name="MovesText" Text="0" FontWeight="Bold" MinWidth="24" />
+                    <TextBlock Text="Best:" Margin="12,0,0,0" />
+                    <TextBlock x:Name="BestText" Text="0" FontWeight="Bold" MinWidth="48"
+                               Foreground="#E3B341" />
                 </StackPanel>
             </StatusBarItem>
             <StatusBarItem DockPanel.Dock="Right">
@@ -188,45 +194,57 @@
                 <local:BoardControl x:Name="Board" />
             </Border>
             <GroupBox Grid.Column="1" Header="Words found" Margin="12,0,0,0" Width="190">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <!-- One entry per found word: wave badge | word (monospace) | score
-                         contribution. The badge turns gold for combo waves (wave ≥ 1);
-                         shared size groups keep the columns aligned across rows. -->
-                    <ItemsControl x:Name="WordsList" Margin="2" Grid.IsSharedSizeScope="True">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="WordBadge" />
-                                        <ColumnDefinition Width="Auto" SharedSizeGroup="WordText" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Border x:Name="Badge" Grid.Column="0" CornerRadius="3"
-                                            Padding="5,1" Margin="0,1,8,1" Background="#2C3547"
-                                            VerticalAlignment="Center">
-                                        <TextBlock x:Name="BadgeText" Text="{Binding Badge}"
-                                                   FontFamily="Consolas" FontSize="10"
-                                                   FontWeight="SemiBold" Foreground="#8B949E" />
-                                    </Border>
-                                    <TextBlock Grid.Column="1" Text="{Binding WordText}"
-                                               FontFamily="Consolas" FontSize="13"
-                                               Foreground="#E6EDF3" Margin="0,2" />
-                                    <TextBlock Grid.Column="2" Text="{Binding ScoreText}"
-                                               FontFamily="Consolas" FontSize="12"
-                                               Foreground="#7EE787" Margin="8,2,2,2"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" />
-                                </Grid>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding IsCombo}" Value="True">
-                                        <Setter TargetName="Badge" Property="Background" Value="#8A6D1A" />
-                                        <Setter TargetName="BadgeText" Property="Foreground" Value="#FFD966" />
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                <DockPanel>
+                    <!-- Step 14: this round's running summary (words / moves / best
+                         combo / longest word) above the list — zeroed by every round
+                         reset, unlike the status bar's Best, which is the all-time
+                         record and survives restarts. -->
+                    <Border DockPanel.Dock="Top" Background="#1B1F27" BorderBrush="#2C333F"
+                            BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,6">
+                        <TextBlock x:Name="RoundStatsBlock"
+                                   Text="Words 0 · Moves 0&#x0a;Best combo —&#x0a;Longest —"
+                                   FontFamily="Consolas" FontSize="11" Foreground="#8B949E" />
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <!-- One entry per found word: wave badge | word (monospace) | score
+                             contribution. The badge turns gold for combo waves (wave ≥ 1);
+                             shared size groups keep the columns aligned across rows. -->
+                        <ItemsControl x:Name="WordsList" Margin="2" Grid.IsSharedSizeScope="True">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="WordBadge" />
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="WordText" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border x:Name="Badge" Grid.Column="0" CornerRadius="3"
+                                                Padding="5,1" Margin="0,1,8,1" Background="#2C3547"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="BadgeText" Text="{Binding Badge}"
+                                                       FontFamily="Consolas" FontSize="10"
+                                                       FontWeight="SemiBold" Foreground="#8B949E" />
+                                        </Border>
+                                        <TextBlock Grid.Column="1" Text="{Binding WordText}"
+                                                   FontFamily="Consolas" FontSize="13"
+                                                   Foreground="#E6EDF3" Margin="0,2" />
+                                        <TextBlock Grid.Column="2" Text="{Binding ScoreText}"
+                                                   FontFamily="Consolas" FontSize="12"
+                                                   Foreground="#7EE787" Margin="8,2,2,2"
+                                                   HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsCombo}" Value="True">
+                                            <Setter TargetName="Badge" Property="Background" Value="#8A6D1A" />
+                                            <Setter TargetName="BadgeText" Property="Foreground" Value="#FFD966" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
             </GroupBox>
         </Grid>
     </DockPanel>

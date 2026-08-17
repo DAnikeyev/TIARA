@@ -55,6 +55,20 @@ namespace Tiara.App;
 /// no-op, so exactly one composition ever applies. No <c>ConfigureAwait(false)</c>:
 /// everything after each await runs on the UI thread.
 /// </remarks>
+/// <remarks>
+/// Step 14 gives the round stakes and a memory. The all-time best lives in
+/// <c>%AppData%/Tiara/highscore.json</c> (<see cref="ScoreStore"/>): every finished
+/// move — shuffle cascades included — whose score exceeds it writes the new entry
+/// through (at most one write per finished move, since only record-breaking moves
+/// write), updates the status bar's <c>Best: N</c> and earns the one-time
+/// "NEW BEST!" banner; Game → Reset High Score clears the file after a confirm.
+/// The words panel carries this round's summary (words, moves, best combo, longest
+/// word — pure event data, zeroed by <see cref="ResetRoundUi"/> while Best
+/// survives), and when <see cref="UpdateNoMovesHint"/> finds a dead board it shows
+/// the round-over banner ("No moves left — round over.") with those same numbers,
+/// once per dead episode — dismissed by the next restart/shuffle, which re-renders
+/// the board and sweeps the banners.
+/// </remarks>
 public partial class MainWindow : Window
 {
     /// <summary>Total duration of the score count-up, in ms.</summary>
@@ -92,6 +106,26 @@ public partial class MainWindow : Window
     /// <summary>Successful player swaps this round; shown as "Moves: N", reset by <see cref="ResetRoundUi"/>.</summary>
     private int _moveCount;
 
+    /// <summary>
+    /// The all-time best entry (Step 14), loaded once at construction and written
+    /// through by <see cref="UpdateHighScore"/> whenever a finished move's score
+    /// exceeds it. Round resets never touch it — Best is global, not per-round.
+    /// </summary>
+    private HighScoreEntry _best;
+
+    /// <summary>This round's best combo multiplier (×N; 0 = no combo formed yet) — the stats panel's "Best combo" and a candidate for the stored entry.</summary>
+    private int _roundBestCombo;
+
+    /// <summary>This round's longest word so far (lower-case as formed; empty while none) — the stats panel's "Longest" and a candidate for the stored entry.</summary>
+    private string _roundLongestWord = string.Empty;
+
+    /// <summary>
+    /// True once the current round's dead-board banner has been shown — it is a
+    /// moment, not a state, so re-checks on a dead board (hint flash, failed swaps)
+    /// never stack copies. A live board or a round reset re-arms it.
+    /// </summary>
+    private bool _roundOverShown;
+
     /// <summary>The last score value written to the bar (the count-up's starting point).</summary>
     private int _shownScore;
 
@@ -118,17 +152,59 @@ public partial class MainWindow : Window
         Board.Player.WordFormed += OnWordFormed;
         Board.Player.WaveChanged += OnWaveChanged;
         Board.Player.MoveCompleted += OnMoveCompleted;
+        _best = ScoreStore.Load();
+        BestText.Text = _best.HighScore.ToString();
         ApplyComposition(_game);
     }
 
     private void OnSwapRequested(object? sender, SwapRequestedEventArgs e) =>
-        RunMove(() => Engine.TrySwap((e.A.Row, e.A.Col), (e.B.Row, e.B.Col)), countsAsPlayerSwap: true);
+        RequestSwap((e.A.Row, e.A.Col), (e.B.Row, e.B.Col));
+
+    /// <summary>
+    /// Plays one player swap through the real move pipeline — the board's
+    /// <see cref="BoardControl.SwapRequested"/> entry point routes here, and the
+    /// headless harness calls it directly to drive a swap without synthesizing
+    /// mouse input (same <see cref="RunMove"/> call either way).
+    /// </summary>
+    public void RequestSwap((int Row, int Col) a, (int Row, int Col) b) =>
+        RunMove(() => Engine.TrySwap(a, b), countsAsPlayerSwap: true);
 
     private void OnRestartClick(object sender, RoutedEventArgs e) => RestartRound();
 
     private void OnShuffleClick(object sender, RoutedEventArgs e) => ShuffleBoard();
 
     private void OnHintClick(object sender, RoutedEventArgs e) => ShowHint();
+
+    /// <summary>
+    /// Game → Reset High Score (Step 14): a confirm MessageBox, then
+    /// <see cref="ResetHighScore"/>. The confirm is the only human-gated part; the
+    /// harness drives the core method directly.
+    /// </summary>
+    private void OnResetHighScoreClick(object sender, RoutedEventArgs e)
+    {
+        var detail = _best.HighScore > 0
+            ? $"The recorded best is {_best.HighScore}."
+            : "No high score is recorded yet.";
+        var confirmed = MessageBox.Show(
+            $"{detail}\n\nReset the high score?",
+            "TIARA — reset high score", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (confirmed != MessageBoxResult.OK)
+            return;
+
+        ResetHighScore();
+    }
+
+    /// <summary>
+    /// Clears the stored bests (<see cref="ScoreStore.Reset"/>) and the status bar's
+    /// Best with them; the running round is untouched (public so the headless
+    /// harness drives the reset without the confirmation MessageBox).
+    /// </summary>
+    public void ResetHighScore()
+    {
+        ScoreStore.Reset();
+        _best = HighScoreEntry.Empty;
+        BestText.Text = "0";
+    }
 
     private async void OnSettingsClick(object sender, RoutedEventArgs e)
     {
@@ -278,7 +354,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void RestartRound()
+    private async void RestartRound() => await RestartRoundCoreAsync();
+
+    /// <summary>
+    /// The awaitable restart (public so the headless harness drives the real
+    /// seeded-recompose path; the async-void wrapper is what the R key and the menu
+    /// use, keeping unexpected exceptions on the dispatcher as before).
+    /// </summary>
+    public Task RestartRoundAsync() => RestartRoundCoreAsync();
+
+    private async Task RestartRoundCoreAsync()
     {
         if (_isComposing)
             return; // a composition is already swapping the game wholesale
@@ -302,7 +387,11 @@ public partial class MainWindow : Window
         await ComposeAndApplyAsync(Engine.Config, "restart", persist: false);
     }
 
-    private void ShuffleBoard() =>
+    /// <summary>
+    /// The shuffle command (menu / S key). Public so the headless harness drives the
+    /// real path; completion is observed via <see cref="IsProcessingMove"/>.
+    /// </summary>
+    public void ShuffleBoard() =>
         RunMove(() =>
         {
             // Shuffle keeps tile ids/positions but re-deal the letters in place, and its
@@ -387,14 +476,65 @@ public partial class MainWindow : Window
     /// guard assertion counts these).</summary>
     public int AppliedCompositions { get; private set; }
 
-    /// <summary>Round reset shared by restart and settings-apply: fresh visuals, zeroed stats.</summary>
+    /// <summary>True while a move's playback runs (read-only diagnostic; the
+    /// Step 14 harness awaits a move's completion on it).</summary>
+    public bool IsProcessingMove => _isProcessingMove;
+
+    /// <summary>The all-time best entry as the window holds it (read-only
+    /// diagnostic; the Step 14 harness asserts it after record moves and the reset).</summary>
+    public HighScoreEntry Best => _best;
+
+    /// <summary>The status bar's Best text (read-only diagnostic; the Step 14
+    /// harness asserts it tracks the stored entry).</summary>
+    public string BestStatusText => BestText.Text;
+
+    /// <summary>The status bar's Score text (read-only diagnostic; settles on the
+    /// engine score once the count-up finishes).</summary>
+    public string ScoreStatusText => ScoreText.Text;
+
+    /// <summary>The words panel's stats-row text (read-only diagnostic; the Step 14
+    /// harness asserts accumulation across the session and the reset).</summary>
+    public string RoundStatsText => RoundStatsBlock.Text;
+
+    /// <summary>This round's best combo multiplier, 0 before the first combo (read-only diagnostic).</summary>
+    public int RoundBestCombo => _roundBestCombo;
+
+    /// <summary>This round's longest word, empty before the first word (read-only diagnostic).</summary>
+    public string RoundLongestWord => _roundLongestWord;
+
+    /// <summary>Words found this round, shuffle auto-clears included (read-only diagnostic).</summary>
+    public int WordsFound => _words.Count;
+
+    /// <summary>Successful player swaps this round (read-only diagnostic).</summary>
+    public int MoveCount => _moveCount;
+
+    /// <summary>Texts of the live banners — the new-best and round-over overlays
+    /// (read-only diagnostic; the Step 14 harness counts them per move).</summary>
+    public IReadOnlyList<string> BannerTexts => Board.Banners.Select(b => b.Text).ToList();
+
+    /// <summary>The live banner overlays themselves (read-only diagnostic; the
+    /// harness checks instance identity across restarts — a cleared-then-reshown
+    /// banner is a fresh instance).</summary>
+    public IReadOnlyList<PopupLabel> LiveBanners => Board.Banners;
+
+    /// <summary>
+    /// Round reset shared by restart and settings-apply: fresh visuals, zeroed
+    /// per-round stats — the words list, the move counter and the Step 14 round
+    /// summary (best combo / longest word / dead-board banner latch) all start over.
+    /// The status bar's Best is deliberately untouched: the all-time record survives
+    /// rounds and sessions alike.
+    /// </summary>
     private void ResetRoundUi()
     {
         _words.Clear();
         WordsText.Text = _words.Count.ToString();
         _moveCount = 0;
         MovesText.Text = "0";
-        Board.RenderBoard(Engine.Board);
+        _roundBestCombo = 0;
+        _roundLongestWord = string.Empty;
+        _roundOverShown = false;
+        UpdateRoundStats();
+        Board.RenderBoard(Engine.Board); // sweeps the banners with the old round's popups
         UpdateStatusBar(Engine.Score, comboDepth: 0);
         UpdateNoMovesHint();
     }
@@ -433,6 +573,9 @@ public partial class MainWindow : Window
     {
         _words.Add(new WordEntry(word, wave));
         WordsText.Text = _words.Count.ToString();
+        if (word.Length > _roundLongestWord.Length)
+            _roundLongestWord = word;
+        UpdateRoundStats();
     }
 
     private void OnWaveChanged(int wave)
@@ -452,15 +595,91 @@ public partial class MainWindow : Window
             MovesText.Text = _moveCount.ToString();
         }
 
+        // ComboDepth counts waves beyond the first, so a depth of 1 means two waves → ×2.
+        if (result.ComboDepth > 0)
+            _roundBestCombo = Math.Max(_roundBestCombo, result.ComboDepth + 1);
+        UpdateRoundStats();
         UpdateStatusBar(result.Score, result.ComboDepth);
+        UpdateHighScore(result.Score);
         // The engine board is final by now (stateless per move), so this is the cheap,
         // safe moment to detect a dead board.
         UpdateNoMovesHint();
     }
 
-    /// <summary>Shows or hides the status bar's "no moves" hint per <see cref="GameEngine.HasAnyValidSwap"/>.</summary>
-    private void UpdateNoMovesHint() =>
-        NoMovesHint.Visibility = Engine.HasAnyValidSwap() ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>
+    /// Shows or hides the status bar's "no moves" hint per <see cref="GameEngine.HasAnyValidSwap"/>,
+    /// and (Step 14) gives a dead board its moment: the round-over banner with the
+    /// closing summary, once per dead episode (see <see cref="_roundOverShown"/>).
+    /// Fired after every finished move and every round reset — including a board
+    /// born dead (generation retry exhausted), whose banner reports an empty round.
+    /// A live board re-arms the latch, and any wholesale re-render
+    /// (<see cref="ResetRoundUi"/> → <see cref="BoardControl.RenderBoard"/>) sweeps
+    /// the banner — the "dismissed by restart/shuffle" contract.
+    /// </summary>
+    private void UpdateNoMovesHint()
+    {
+        if (Engine.HasAnyValidSwap())
+        {
+            NoMovesHint.Visibility = Visibility.Collapsed;
+            _roundOverShown = false; // a live board may die again later — that earns a new banner
+            return;
+        }
+
+        NoMovesHint.Visibility = Visibility.Visible;
+        if (_roundOverShown)
+            return;
+
+        _roundOverShown = true;
+        Board.ShowRoundOverBanner("No moves left — round over.", RoundSummary());
+    }
+
+    /// <summary>
+    /// Refreshes the words panel's stats row from the per-round fields — words and
+    /// moves as plain counts, the combo as ×N (— before the first combo) and the
+    /// longest word upper-cased with its length (— before the first word).
+    /// </summary>
+    private void UpdateRoundStats()
+    {
+        var combo = _roundBestCombo > 0 ? $"×{_roundBestCombo}" : "—";
+        var longest = _roundLongestWord.Length > 0
+            ? $"{_roundLongestWord.ToUpperInvariant()} ({_roundLongestWord.Length})"
+            : "—";
+        RoundStatsBlock.Text = $"Words {_words.Count} · Moves {_moveCount}\nBest combo {combo}\nLongest {longest}";
+    }
+
+    /// <summary>
+    /// The dead-board banner's closing line: the round's score and its two headline
+    /// records, mirroring the stats row's formatting.
+    /// </summary>
+    private string RoundSummary()
+    {
+        var combo = _roundBestCombo > 0 ? $"×{_roundBestCombo}" : "—";
+        var longest = _roundLongestWord.Length > 0 ? _roundLongestWord.ToUpperInvariant() : "—";
+        return $"Score {Engine.Score} · best combo {combo} · longest {longest}";
+    }
+
+    /// <summary>
+    /// Step 14's write-through: a finished move whose score exceeds the stored best
+    /// becomes the new entry — the score outright, the combo/longest-word bests as
+    /// the merged maxima of what was stored and what this round showed — persisted
+    /// (<see cref="ScoreStore.Save"/>, exactly one write per record-breaking move:
+    /// non-records never write), reflected in the status bar's Best, and celebrated
+    /// with the one-time golden "NEW BEST!" banner. Called for swap and shuffle
+    /// finishes alike; a failed swap's unchanged score can never be a record.
+    /// </summary>
+    private void UpdateHighScore(int score)
+    {
+        if (score <= _best.HighScore)
+            return;
+
+        _best = new HighScoreEntry(
+            score,
+            Math.Max(_best.BestCombo, _roundBestCombo),
+            _roundLongestWord.Length > _best.LongestWord.Length ? _roundLongestWord : _best.LongestWord);
+        ScoreStore.Save(_best);
+        BestText.Text = _best.HighScore.ToString();
+        Board.ShowNewBestBanner();
+    }
 
     /// <summary>
     /// Refreshes the combo indicator (×N for multi-wave moves, "—" otherwise) and

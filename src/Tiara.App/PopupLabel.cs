@@ -14,6 +14,13 @@ namespace Tiara.App;
 /// <see cref="UIElement.IsHitTestVisible"/> is off, so a popup never blocks input.
 /// </summary>
 /// <remarks>
+/// Step 14 adds the two long-lived <see cref="BoardControl"/> banners built from
+/// the same machinery: <see cref="NewBest"/> (the golden score-record flash) and
+/// <see cref="RoundOver"/> (the dead-board round summary) — both fade in place and
+/// retire themselves, exactly like the transient popups; only the board's sweep
+/// policies differ (see <see cref="BoardControl"/>).
+/// </remarks>
+/// <remarks>
 /// Motion runs through the same pending-animation machinery as <see cref="TileView"/>
 /// (the shared <see cref="PendingAnimation"/>): <see cref="PlayAsync"/> animates
 /// <see cref="Canvas.Top"/> (the rise) and <see cref="UIElement.Opacity"/> (the fade)
@@ -37,11 +44,15 @@ public sealed class PopupLabel : Border
     private static readonly Brush ComboFill = Frozen(new SolidColorBrush(Color.FromArgb(0xCC, 0x16, 0x1B, 0x22)));
     private static readonly Brush ComboRim = Frozen(new SolidColorBrush(Color.FromRgb(0x8A, 0x6D, 0x1A)));
     private static readonly Brush ComboInk = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xD9, 0x66)));
+    private static readonly Brush OverFill = Frozen(new SolidColorBrush(Color.FromArgb(0xE5, 0x1B, 0x1F, 0x27)));
+    private static readonly Brush OverRim = Frozen(new SolidColorBrush(Color.FromRgb(0xB6, 0x42, 0x3C)));
+    private static readonly Brush OverHeadlineInk = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0xAD)));
+    private static readonly Brush OverSummaryInk = Frozen(new SolidColorBrush(Color.FromRgb(0xC9, 0xD1, 0xD9)));
 
     /// <summary>Animations currently running on this popup; empty whenever it is at rest.</summary>
     private readonly List<PendingAnimation> _pending = new();
 
-    private PopupLabel(params Run[] runs)
+    private PopupLabel(params Inline[] inlines)
     {
         // Overlays never take input: clicks fall through to the board beneath them.
         IsHitTestVisible = false;
@@ -50,11 +61,12 @@ public sealed class PopupLabel : Border
             TextAlignment = TextAlignment.Center,
             FontFamily = new FontFamily("Segoe UI"),
         };
-        foreach (var run in runs)
-            text.Inlines.Add(run);
+        foreach (var inline in inlines)
+            text.Inlines.Add(inline);
         Child = text;
 
-        Text = string.Concat(runs.Select(r => r.Text));
+        // LineBreak contributes no text, so multi-line banners still read as one string.
+        Text = string.Concat(inlines.Select(i => i is Run run ? run.Text : string.Empty));
     }
 
     /// <summary>The popup's plain text (e.g. <c>LASER +10</c>, <c>COMBO ×2</c>) — for assertions.</summary>
@@ -91,6 +103,43 @@ public sealed class PopupLabel : Border
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(16, 6, 16, 8),
         }.Styled(FontWeights.Bold, 22);
+    }
+
+    /// <summary>
+    /// The Step 14 score-record flash: <c>NEW BEST!</c> in the combo banner's golden
+    /// voice — one per record-breaking finished move, spawned by
+    /// <see cref="BoardControl.ShowNewBestBanner"/>.
+    /// </summary>
+    public static PopupLabel NewBest()
+    {
+        return new PopupLabel(new Run("NEW BEST!") { Foreground = ComboInk })
+        {
+            Background = ComboFill,
+            BorderBrush = ComboRim,
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(18, 7, 18, 9),
+        }.Styled(FontWeights.Bold, 20);
+    }
+
+    /// <summary>
+    /// The Step 14 dead-board round summary: an alert-voiced two-line banner — the
+    /// headline ("No moves left — round over.") over the round's closing numbers —
+    /// spawned by <see cref="BoardControl.ShowRoundOverBanner(string, string)"/>.
+    /// </summary>
+    public static PopupLabel RoundOver(string headline, string summary)
+    {
+        return new PopupLabel(
+            new Run(headline) { Foreground = OverHeadlineInk },
+            new LineBreak(),
+            new Run(summary) { Foreground = OverSummaryInk })
+        {
+            Background = OverFill,
+            BorderBrush = OverRim,
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(16, 8, 16, 10),
+        }.Styled(FontWeights.SemiBold, 14);
     }
 
     /// <summary>Applies the shared text styling (weight/size live with the style, not the run).</summary>
