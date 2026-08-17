@@ -6,8 +6,11 @@ namespace Tiara.App;
 
 /// <summary>
 /// Composition root: loads the effective config (shipped defaults + %AppData%
-/// override via <see cref="AppConfigLoader"/>), builds the dictionary trie and the
-/// <see cref="GameEngine"/>, then shows the main window on the rendered board.
+/// override via <see cref="AppConfigLoader"/>) and composes the whole game —
+/// dictionary trie, word finder and <see cref="GameEngine"/> — through
+/// <see cref="GameSetup"/>, then shows the main window on the rendered board.
+/// Any configuration problem (invalid values, missing word list, unreadable file)
+/// becomes a MessageBox, never a crash.
 /// </summary>
 public partial class App : Application
 {
@@ -15,15 +18,12 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        GameEngine engine;
+        GameComposition game;
         try
         {
-            var config = AppConfigLoader.LoadEffective();
-            var dictionary = new DictionaryService(AppConfigLoader.ResolveWordListPath(config));
-            var rng = config.Seed is int seed ? new StandardRandom(seed) : new StandardRandom();
-            engine = new GameEngine(config, new WordFinder(dictionary.Trie), rng);
+            game = GameSetup.Compose(AppConfigLoader.LoadEffective());
         }
-        catch (Exception ex) when (ex is ConfigException or FileNotFoundException)
+        catch (Exception ex) when (ex is ConfigException or IOException) // IOException covers FileNotFound/DirectoryNotFound
         {
             MessageBox.Show(
                 $"{ex.Message}\n\nThe game cannot start. Delete or fix the file mentioned above and try again.",
@@ -32,7 +32,7 @@ public partial class App : Application
             return;
         }
 
-        var window = new MainWindow(engine);
+        var window = new MainWindow(game);
         MainWindow = window;
         window.Show();
     }

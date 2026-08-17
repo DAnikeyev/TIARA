@@ -1,65 +1,166 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Tiara.Core;
 
 namespace Tiara.App;
 
 /// <summary>
-/// The game window: toolbar (Restart / Shuffle / Settings placeholder / score /
-/// combo), the <see cref="BoardControl"/>, and the list of words found so far.
-/// Every player swap and every shuffle runs through <see cref="RunMove"/>, which
-/// holds the input lock while the move's event log plays as an animation
-/// (<see cref="AnimationPlayer.PlayAsync"/>) — words join the side list as their
-/// removal waves animate, the combo indicator ticks up per wave, and score/combo
-/// settle when <see cref="MoveFinished"/> plays. All awaits are on the UI thread.
+/// The game window: toolbar (Restart / Shuffle / Settings / score / combo), the
+/// <see cref="BoardControl"/>, the list of words found so far, and a footer with the
+/// keyboard cheatsheet plus the "no moves" hint. Every player swap and every shuffle
+/// runs through <see cref="RunMove"/>, which holds the input lock while the move's
+/// event log plays as an animation (<see cref="AnimationPlayer.PlayAsync"/>) — words
+/// join the side list as their removal waves animate, the combo indicator ticks up
+/// per wave, and score/combo settle when <see cref="MoveFinished"/> plays. All awaits
+/// are on the UI thread.
 /// </summary>
+/// <remarks>
+/// The window owns a replaceable <see cref="GameComposition"/> (engine + dictionary):
+/// applying settings saves the config to <c>%AppData%/Tiara/config.json</c> via
+/// <see cref="ConfigStore"/>, composes a fresh game and re-renders wholesale — always
+/// starting a new round, without a confirmation prompt. A pinned
+/// <see cref="GameConfig.Seed"/> also makes <see cref="RestartRound"/> recompose, so
+/// every restart replays the seed's first board; an unseeded game just restarts its
+/// engine. The title bar shows the current dictionary size; after every finished move
+/// (and every round reset) <see cref="UpdateNoMovesHint"/> re-checks
+/// <see cref="GameEngine.HasAnyValidSwap"/> and surfaces the Shuffle hint on a dead board.
+/// </remarks>
 public partial class MainWindow : Window
 {
-    private readonly GameEngine _engine;
+    private GameComposition _game;
     private readonly ObservableCollection<WordEntry> _words = new();
     private bool _isProcessingMove;
 
-    /// <summary>The window takes its fully composed engine (built in App.OnStartup).</summary>
-    public MainWindow(GameEngine engine)
+    private GameEngine Engine => _game.Engine;
+
+    /// <summary>The window takes its fully composed game (built by <see cref="GameSetup"/> in App).</summary>
+    public MainWindow(GameComposition game)
     {
         InitializeComponent();
-        _engine = engine ?? throw new ArgumentNullException(nameof(engine));
+        _game = game ?? throw new ArgumentNullException(nameof(game));
 
         WordsList.ItemsSource = _words;
         Board.SwapRequested += OnSwapRequested;
-        Board.Player.Timings = _engine.Config.AnimationMs;
         Board.Player.WordFormed += OnWordFormed;
         Board.Player.WaveChanged += OnWaveChanged;
         Board.Player.MoveCompleted += OnMoveCompleted;
-        Board.RenderBoard(_engine.Board);
-        UpdateStatusBar(_engine.Score, comboDepth: 0);
+        ApplyComposition(_game);
     }
 
     private void OnSwapRequested(object? sender, SwapRequestedEventArgs e) =>
-        RunMove(() => _engine.TrySwap((e.A.Row, e.A.Col), (e.B.Row, e.B.Col)));
+        RunMove(() => Engine.TrySwap((e.A.Row, e.A.Col), (e.B.Row, e.B.Col)));
 
-    private void OnRestartClick(object sender, RoutedEventArgs e)
+    private void OnRestartClick(object sender, RoutedEventArgs e) => RestartRound();
+
+    private void OnShuffleClick(object sender, RoutedEventArgs e) => ShuffleBoard();
+
+    /// <summary>
+    /// Keyboard shortcuts (documented in the footer): plain R restarts, plain S
+    /// shuffles — the same code paths as the toolbar buttons. Any modifier combination
+    /// is left alone so future bindings stay free.
+    /// </summary>
+    protected override void OnKeyDown(KeyEventArgs e)
     {
-        // Abort any in-flight playback first: the loop exits without touching the
-        // canvas again, and the fresh render below becomes the only visual truth.
-        Board.Player.Cancel();
-        _engine.Restart();
-        _words.Clear();
-        Board.RenderBoard(_engine.Board);
-        UpdateStatusBar(_engine.Score, comboDepth: 0);
+        base.OnKeyDown(e);
+        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None)
+            return;
+
+        if (e.Key == Key.R)
+        {
+            RestartRound();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.S)
+        {
+            ShuffleBoard();
+            e.Handled = true;
+        }
     }
 
-    private void OnShuffleClick(object sender, RoutedEventArgs e) =>
+    private void RestartRound()
+    {
+        if (Engine.Config.Seed is null)
+        {
+            // Abort any in-flight playback first: the loop exits without touching the
+            // canvas again, and the fresh render below becomes the only visual truth.
+            Board.Player.Cancel();
+            Engine.Restart();
+            ResetRoundUi();
+            return;
+        }
+
+        // A pinned seed replays the seed's first board on every restart, so recompose
+        // (the dictionary is cached — this costs one board generation). If the word
+        // list vanished since startup, the current game keeps running.
+        try
+        {
+            ApplyComposition(GameSetup.Compose(Engine.Config));
+        }
+        catch (Exception ex) when (ex is ConfigException or IOException)
+        {
+            ShowGameError(ex, "restart");
+        }
+    }
+
+    private void ShuffleBoard() =>
         RunMove(() =>
         {
             // Shuffle keeps tile ids/positions but re-deal the letters in place, and its
             // event log (the auto-clear cascade) says nothing about them — so the views
             // adopt the new letters before the cascade plays.
-            var events = _engine.Shuffle();
-            Board.SyncTileLetters(_engine.Board);
+            var events = Engine.Shuffle();
+            Board.SyncTileLetters(Engine.Board);
             return events;
         });
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsWindow(Engine.Config) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result is not { } config)
+            return; // cancelled → discard
+
+        GameComposition composed;
+        try
+        {
+            // Compose first: a broken word-list path must not destroy the running game.
+            // Only when the whole game builds does the config get persisted and applied.
+            composed = GameSetup.Compose(config);
+            ConfigStore.Save(config, AppConfigLoader.UserConfigPath);
+        }
+        catch (Exception ex) when (ex is ConfigException or IOException)
+        {
+            ShowGameError(ex, "applying settings");
+            return;
+        }
+
+        ApplyComposition(composed); // always a fresh round — no confirmation (prototype)
+    }
+
+    /// <summary>
+    /// Swaps in a newly composed game: abort any in-flight playback, adopt the engine
+    /// (timings included), re-render the board wholesale (sizes may differ), reset the
+    /// round UI and re-title the window to the new dictionary size.
+    /// </summary>
+    private void ApplyComposition(GameComposition game)
+    {
+        Board.Player.Cancel();
+        _game = game;
+        Board.Player.Timings = Engine.Config.AnimationMs;
+        ResetRoundUi();
+        Title = $"TIARA — {game.WordCount:N0} words";
+    }
+
+    /// <summary>Round reset shared by restart and settings-apply: fresh visuals, zeroed stats.</summary>
+    private void ResetRoundUi()
+    {
+        _words.Clear();
+        Board.RenderBoard(Engine.Board);
+        UpdateStatusBar(Engine.Score, comboDepth: 0);
+        UpdateNoMovesHint();
+    }
 
     /// <summary>
     /// Runs one engine call and plays its event log as an animation, holding the
@@ -94,7 +195,17 @@ public partial class MainWindow : Window
             ComboText.Text = $"×{wave + 1}";
     }
 
-    private void OnMoveCompleted(MoveResult result) => UpdateStatusBar(result.Score, result.ComboDepth);
+    private void OnMoveCompleted(MoveResult result)
+    {
+        UpdateStatusBar(result.Score, result.ComboDepth);
+        // The engine board is final by now (stateless per move), so this is the cheap,
+        // safe moment to detect a dead board.
+        UpdateNoMovesHint();
+    }
+
+    /// <summary>Shows or hides the footer's "no moves" hint per <see cref="GameEngine.HasAnyValidSwap"/>.</summary>
+    private void UpdateNoMovesHint() =>
+        NoMovesHint.Visibility = Engine.HasAnyValidSwap() ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>Refreshes the score and the combo indicator (×N for multi-wave moves, "—" otherwise).</summary>
     private void UpdateStatusBar(int score, int comboDepth)
@@ -103,6 +214,12 @@ public partial class MainWindow : Window
         // ComboDepth counts waves beyond the first, so 1 means two waves → ×2.
         ComboText.Text = comboDepth > 0 ? $"×{comboDepth + 1}" : "—";
     }
+
+    /// <summary>Surfaces a compose/persist failure without crashing; the running game is untouched.</summary>
+    private static void ShowGameError(Exception ex, string action) =>
+        MessageBox.Show(
+            $"{ex.Message}\n\nThe current game keeps running; {action} was cancelled.",
+            "TIARA — configuration error", MessageBoxButton.OK, MessageBoxImage.Warning);
 }
 
 /// <summary>One row of the words-found list: the word plus the wave that removed it.</summary>

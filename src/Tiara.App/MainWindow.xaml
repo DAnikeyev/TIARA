@@ -15,8 +15,7 @@
                 <Button Content="Restart" Click="OnRestartClick" />
                 <Button Content="Shuffle" Click="OnShuffleClick" />
                 <Separator />
-                <Button Content="Settings" IsEnabled="False"
-                        ToolTip="Settings arrive in Step 08" />
+                <Button Content="Settings" Click="OnSettingsClick" />
                 <Separator />
                 <TextBlock Text="Score:" VerticalAlignment="Center" Margin="4,0,4,0" />
                 <TextBlock x:Name="ScoreText" Text="0" VerticalAlignment="Center"
@@ -26,6 +25,16 @@
                            FontWeight="Bold" MinWidth="32" />
             </ToolBar>
         </ToolBarTray>
+        <!-- Footer: keyboard cheatsheet (left) and the dead-board hint (right, hidden
+             while a valid swap exists). -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="8,2,8,6">
+            <TextBlock Text="R — Restart    S — Shuffle    click a playing move to skip it"
+                       Foreground="#8B949E" FontSize="11" VerticalAlignment="Center" />
+            <TextBlock x:Name="NoMovesHint" Text="No moves — press Shuffle"
+                       Foreground="#E3B341" FontWeight="SemiBold" FontSize="11"
+                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Visibility="Collapsed" />
+        </DockPanel>
         <Grid Margin="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

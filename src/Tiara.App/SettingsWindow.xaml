@@ -1,0 +1,97 @@
+<Window x:Class="Tiara.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TIARA — Settings"
+        Width="480"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <StackPanel Margin="12">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="150" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Board size (3–20):"
+                       VerticalAlignment="Center" Margin="0,4,8,4" />
+            <TextBox x:Name="BoardSizeBox" Grid.Row="0" Grid.Column="1" Width="70"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="Min word length (3–10):"
+                       VerticalAlignment="Center" Margin="0,4,8,4" />
+            <TextBox x:Name="MinWordLengthBox" Grid.Row="1" Grid.Column="1" Width="70"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Letters:"
+                       VerticalAlignment="Center" Margin="0,4,8,4"
+                       ToolTip="Weighted alphabet: a letter's frequency on the board is proportional to how often it is repeated." />
+            <TextBox x:Name="LettersBox" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2"
+                     VerticalAlignment="Center" Margin="0,4,0,4"
+                     ToolTip="Weighted alphabet: a letter's frequency on the board is proportional to how often it is repeated." />
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Word list:"
+                       VerticalAlignment="Center" Margin="0,4,8,4" />
+            <TextBox x:Name="WordListBox" Grid.Row="3" Grid.Column="1" VerticalAlignment="Center"
+                     Margin="0,4,4,4" />
+            <Button x:Name="BrowseButton" Grid.Row="3" Grid.Column="2" Content="Browse…"
+                    Padding="12,2" VerticalAlignment="Center" Margin="0,4,0,4" Click="OnBrowseClick" />
+
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="Seed:"
+                       VerticalAlignment="Center" Margin="0,4,8,4"
+                       ToolTip="Blank = a new random game every run; an integer always replays the same boards." />
+            <TextBox x:Name="SeedBox" Grid.Row="4" Grid.Column="1" Width="120"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4"
+                     ToolTip="Blank = a new random game every run; an integer always replays the same boards." />
+
+            <TextBlock Grid.Row="5" Grid.Column="0" Text="Spawn attempts:"
+                       VerticalAlignment="Center" Margin="0,4,8,4"
+                       ToolTip="Board-generation retries until a board with at least one valid swap is found." />
+            <TextBox x:Name="SpawnAttemptsBox" Grid.Row="5" Grid.Column="1" Width="70"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" />
+
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="Animation (ms):"
+                       VerticalAlignment="Center" Margin="0,4,8,4"
+                       ToolTip="Effect durations: swap slide, removal fade, falls, spawn drop-ins." />
+            <StackPanel Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal"
+                        VerticalAlignment="Center">
+                <StackPanel Margin="0,4,10,4">
+                    <TextBlock Text="Swap" Foreground="#666666" FontSize="11" Margin="0,0,0,1" />
+                    <TextBox x:Name="SwapMsBox" Width="56" />
+                </StackPanel>
+                <StackPanel Margin="0,4,10,4">
+                    <TextBlock Text="Remove" Foreground="#666666" FontSize="11" Margin="0,0,0,1" />
+                    <TextBox x:Name="RemoveMsBox" Width="56" />
+                </StackPanel>
+                <StackPanel Margin="0,4,10,4">
+                    <TextBlock Text="Fall" Foreground="#666666" FontSize="11" Margin="0,0,0,1" />
+                    <TextBox x:Name="FallMsBox" Width="56" />
+                </StackPanel>
+                <StackPanel Margin="0,4,0,4">
+                    <TextBlock Text="Spawn" Foreground="#666666" FontSize="11" Margin="0,0,0,1" />
+                    <TextBox x:Name="SpawnMsBox" Width="56" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- Inline validation message; MinHeight keeps the layout stable when it appears. -->
+        <TextBlock x:Name="ErrorText" Foreground="#C0392B" TextWrapping="Wrap"
+                   Margin="0,10,0,0" MinHeight="34" VerticalAlignment="Top" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+            <Button Content="OK" Width="80" IsDefault="True" Click="OnOkClick" />
+            <Button Content="Cancel" Width="80" Margin="8,0,0,0" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>
