@@ -20,7 +20,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ✅ done | `c70d6ba` |
 | 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ✅ done | `f02eb9d` |
 | 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ✅ done | `00a0547` |
-| 15 | `15-UI-FIXED-WINDOW-STATE.md` | Fixed window, last-combo words, persistent ui state | ⬜ pending | — |
+| 15 | `15-UI-FIXED-WINDOW-STATE.md` | Fixed window, last-combo words, persistent ui state | ✅ done | `7005954` |
 | 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ⬜ pending | — |
 | 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ⬜ pending | — |
 | 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ⬜ pending | — |
@@ -141,3 +141,13 @@ Final state:
 - Launch smoke test (orchestrator): `Tiara.App.exe` ran 12 s without a startup crash, killed cleanly.
 - Cumulative headless verification across steps 09–14: 35 + 39 + 43 + 35 + 29 + 117 = **298 assertions**, all passing, against the real controls/windows on dispatcher STA threads.
 - Remaining human-only items: visual/feel pass of the Phase-2 GUI checklists (menu readability, theme taste, popup rhythm, splash behavior on a slow disk).
+
+## Phase 3 — stability, logging & evolving boards
+
+Planned in `plan/15-UI-FIXED-WINDOW-STATE.md` … `plan/18-ENGINE-LETTER-MUTATION.md` (committed `742a974`); same per-step conventions (one independent subagent per step, orchestrator-verified checkpoints, one commit per step).
+
+### Step 15 — fixed window, last-combo words, persistent ui state (commit `7005954`)
+- Words panel: fixed height = boardSize × CellSize (recalculated per composition), internal scrolling, "Last combo" header; list cleared at every move/shuffle start (per-move semantics) while a dedicated `_roundWordCount` keeps the status-bar/stats round totals. Window freezes bounds at first `ContentRendered` (size-to-content → Manual), re-fits on composition (after the composing status hides, so transient text isn't measured in), clamped to the work area (20×20 verified). New `UiStateStore` (`%AppData%/Tiara/uistate.json`) saves `RestoreBounds` on close, restores clamped on open; corrupt/missing → defaults, never throws. Settings persistence audited end-to-end — all fields round-trip `Save` → fresh `LoadEffective` (nothing needed fixing).
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 96/96.
+- Subagent's headless harness (deleted after use; AppData backed up/restored): 68/68 — window 795×683 frozen through a 34-word session, per-move list counts, board-size refits + clamping, uistate round trip incl. bogus/corrupt states, full settings round trip.
+- Notes: status-bar Words count previously read the list length (accidentally cumulative); now a real round counter.
