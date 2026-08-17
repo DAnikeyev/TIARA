@@ -22,7 +22,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ✅ done | `00a0547` |
 | 15 | `15-UI-FIXED-WINDOW-STATE.md` | Fixed window, last-combo words, persistent ui state | ✅ done | `7005954` |
 | 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ✅ done | `1503518` |
-| 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ⬜ pending | — |
+| 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ✅ done | `fdc48f6` |
 | 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
@@ -157,3 +157,9 @@ Planned in `plan/15-UI-FIXED-WINDOW-STATE.md` … `plan/18-ENGINE-LETTER-MUTATIO
 - Checkpoint verified by orchestrator: build 0 errors (incl. package restore); `dotnet test` → 96/96; nlog.config + README section present.
 - Subagent's headless harness (deleted after use; per-process child apps since Application is a singleton; AppData backed up/restored): all scenarios green — startup info lines, dispatcher-exception capture-and-continue with canary, compose failure Error entry with exception text, TIARA_LOG_LEVEL=Debug takes effect, README content check.
 - Notes: "NUNit" in the request interpreted as NLog (NUnit is a test framework); explicit LoadConfigurationFromFile for deterministic config load; missing/broken nlog.config is a silent no-op so logging can never block startup.
+
+### Step 17 — combo cap (commit `fdc48f6`)
+- `GameConfig.MaxComboWaves` (default 10; Validate 1–1000; in gameconfig.default.json + Settings dialog field); `RunCascade` stops starting waves once `MaxComboWaves` combo waves played (total ≤ 1 + cap, ComboDepth ≤ cap); MoveResult/engine docs + HowToPlay line + TECHNICAL_PLAN Combo-loop section updated in the same commit.
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 103/103 (96 + 7 new: pathological all-"E" cascade terminates at 11 WaveStarted/ComboDepth 10 with invariants, custom cap 2, capped shuffle, cap-above-natural no-op, JSON default, validate bounds).
+- Subagent's headless harness (deleted after use): pathological one-letter game completes (×11 max), real game 12 moves/77 words with the cap binding at ×11 on deep cascades.
+- ⚠️ Incident (disclosed): the harness's APPDATA env isolation failed (known-folders API ignores it) and it overwrote the real `%AppData%\Tiara\highscore.json` + `uistate.json` with test values, then deleted them; `config.json` untouched. Both files self-heal as missing (best score resets, window re-centers) — if a personal best existed, it was lost. Later harnesses must move the real directory aside instead (step 18 briefed accordingly).
