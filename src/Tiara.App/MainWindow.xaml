@@ -205,7 +205,18 @@
                                    Text="Words 0 · Moves 0&#x0a;Best combo —&#x0a;Longest —"
                                    FontFamily="Consolas" FontSize="11" Foreground="#8B949E" />
                     </Border>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <!-- Step 15: the list below shows only the most recent move's
+                         words/waves ("Last combo"); the stats row above keeps the
+                         round's running totals. -->
+                    <TextBlock DockPanel.Dock="Top" Text="Last combo"
+                               Foreground="#8B949E" FontSize="11" FontWeight="SemiBold"
+                               Margin="2,0,0,4" />
+                    <!-- Step 15: fixed height tied to the board's pixel height
+                         (boardSize * TileView.CellSize, maintained from code-behind
+                         on every composition) — the list scrolls internally instead
+                         of stretching the window as words accumulate. -->
+                    <ScrollViewer x:Name="WordsScroll" Height="448"
+                                  VerticalScrollBarVisibility="Auto">
                         <!-- One entry per found word: wave badge | word (monospace) | score
                              contribution. The badge turns gold for combo waves (wave ≥ 1);
                              shared size groups keep the columns aligned across rows. -->

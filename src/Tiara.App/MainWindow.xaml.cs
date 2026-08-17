@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -57,8 +58,8 @@ namespace Tiara.App;
 /// </remarks>
 /// <remarks>
 /// Step 14 gives the round stakes and a memory. The all-time best lives in
-/// <c>%AppData%/Tiara/highscore.json</c> (<see cref="ScoreStore"/>): every finished
-/// move — shuffle cascades included — whose score exceeds it writes the new entry
+/// <c>%AppData%/Tiara/highscore.json</c> (<see cref="ScoreStore"/>): every finished move
+/// — shuffle cascades included — whose score exceeds it writes the new entry
 /// through (at most one write per finished move, since only record-breaking moves
 /// write), updates the status bar's <c>Best: N</c> and earns the one-time
 /// "NEW BEST!" banner; Game → Reset High Score clears the file after a confirm.
@@ -68,6 +69,21 @@ namespace Tiara.App;
 /// the round-over banner ("No moves left — round over.") with those same numbers,
 /// once per dead episode — dismissed by the next restart/shuffle, which re-renders
 /// the board and sweeps the banners.
+/// </remarks>
+/// <remarks>
+/// Step 15 makes the window's size a non-event. The words list's
+/// <see cref="System.Windows.Controls.ScrollViewer"/> has a fixed height tied to
+/// the board's pixel height (<see cref="UpdateWordsPanelHeight"/>, recalculated on
+/// every composition), so it scrolls internally and the window never grows as
+/// words accumulate; the window itself starts <c>SizeToContent</c> (centered) but
+/// freezes at its content size on first render (<see cref="OnContentRendered"/>),
+/// re-fitting only when a composition changes the board
+/// (<see cref="RefitWindowToContent"/>, clamped to the primary screen's work area
+/// so a huge board cannot overflow). Where the window was when it closed persists
+/// through <see cref="UiStateStore"/> and is restored — clamped — on the next
+/// start. The words list itself is per-move ("last combo"): every move and shuffle
+/// starts from an empty list (<see cref="RunMove"/>), while the round totals live
+/// in the stats row and the status bar (<see cref="_roundWordCount"/>).
 /// </remarks>
 public partial class MainWindow : Window
 {
@@ -126,6 +142,27 @@ public partial class MainWindow : Window
     /// </summary>
     private bool _roundOverShown;
 
+    /// <summary>
+    /// This round's word total (Step 15): every word of every move and shuffle
+    /// accumulates here — unlike <see cref="_words"/>, which only ever holds the
+    /// most recent move's entries. Feeds the status bar's Words count and the
+    /// stats row; reset by <see cref="ResetRoundUi"/>.
+    /// </summary>
+    private int _roundWordCount;
+
+    /// <summary>
+    /// True once the window's bounds are explicit and <see cref="Window.SizeToContent"/>
+    /// is off — either frozen from the first content-driven layout
+    /// (<see cref="OnContentRendered"/>), re-fitted after a board-size change
+    /// (<see cref="RefitWindowToContent"/>) or restored from
+    /// <see cref="UiStateStore"/> before the first show (<see cref="RestoreUiState"/>).
+    /// While false the window still follows its content.
+    /// </summary>
+    private bool _boundsFrozen;
+
+    /// <summary>True once the window's HWND exists (<see cref="OnSourceInitialized"/>).</summary>
+    private bool _windowShown;
+
     /// <summary>The last score value written to the bar (the count-up's starting point).</summary>
     private int _shownScore;
 
@@ -155,6 +192,111 @@ public partial class MainWindow : Window
         _best = ScoreStore.Load();
         BestText.Text = _best.HighScore.ToString();
         ApplyComposition(_game);
+        RestoreUiState();
+    }
+
+    /// <summary>
+    /// The HWND exists: cap the window at the primary screen's work area. This is
+    /// the clamp for content-driven sizing (a huge board, e.g. 20×20, would
+    /// otherwise overflow the screen through <see cref="Window.SizeToContent"/>);
+    /// <see cref="FreezeWindowBounds"/> enforces it numerically as well when the
+    /// bounds become explicit.
+    /// </summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        _windowShown = true;
+        var work = SystemParameters.WorkArea;
+        MaxWidth = work.Width;
+        MaxHeight = work.Height;
+    }
+
+    /// <summary>
+    /// First layout is done (Step 15): the window has its content-driven size —
+    /// freeze it. From here on <see cref="Window.SizeToContent"/> is off and the
+    /// bounds are explicit, so nothing that merely changes content (words
+    /// streaming into the fixed-height list, status-bar texts) can move the window;
+    /// only a board-size change re-fits it (<see cref="RefitWindowToContent"/>).
+    /// A window restored from persisted bounds skips this — its bounds were
+    /// explicit before the show already.
+    /// </summary>
+    protected override void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        if (_boundsFrozen)
+            return;
+
+        FreezeWindowBounds();
+        _boundsFrozen = true;
+    }
+
+    /// <summary>
+    /// Persists the window placement on the way out (Step 15):
+    /// <see cref="Window.RestoreBounds"/> reports the normal-state rectangle, so a
+    /// window closed while minimized still saves where the player left it.
+    /// </summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        var bounds = RestoreBounds;
+        if (bounds.Width > 0 && bounds.Height > 0)
+            UiStateStore.Save(new UiState(bounds.Left, bounds.Top, bounds.Width, bounds.Height));
+    }
+
+    /// <summary>
+    /// Restores the persisted placement (<see cref="UiStateStore.Load"/>) before the
+    /// first show, clamped into the primary screen's work area so a monitor change
+    /// since the last run cannot strand the window. Missing/corrupt state — or a
+    /// first run — leaves the XAML defaults in charge: size to content, centered.
+    /// </summary>
+    private void RestoreUiState()
+    {
+        if (UiStateStore.Load() is not { } state)
+            return;
+
+        var bounds = UiStateStore.ClampToScreen(state, SystemParameters.WorkArea);
+        _boundsFrozen = true; // bounds are explicit — OnContentRendered must not override them
+        SizeToContent = SizeToContent.Manual;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = bounds.WindowLeft;
+        Top = bounds.WindowTop;
+        Width = bounds.WindowWidth;
+        Height = bounds.WindowHeight;
+    }
+
+    /// <summary>
+    /// Turns off content-driven sizing and pins the window at its current size,
+    /// numerically clamped to the primary screen's work area (belt and braces on
+    /// top of the <see cref="Window.MaxWidth"/>/<see cref="Window.MaxHeight"/> cap).
+    /// </summary>
+    private void FreezeWindowBounds()
+    {
+        SizeToContent = SizeToContent.Manual;
+        var work = SystemParameters.WorkArea;
+        Width = Math.Min(ActualWidth, work.Width);
+        Height = Math.Min(ActualHeight, work.Height);
+    }
+
+    /// <summary>
+    /// Re-fits the frozen window to its (new) content — the board-size-change path
+    /// (Step 15). Sizing to content once more measures the new board plus the
+    /// recalculated words panel, then <see cref="FreezeWindowBounds"/> pins the
+    /// result, clamped to the work area. The HWND resize happens synchronously in
+    /// the layout triggered by switching <see cref="Window.SizeToContent"/> on.
+    /// Before the first show this is a no-op: the first layout sizes to content
+    /// (or the restored bounds) anyway.
+    /// </summary>
+    private void RefitWindowToContent()
+    {
+        if (!_windowShown)
+            return;
+
+        ClearValue(WidthProperty);
+        ClearValue(HeightProperty);
+        SizeToContent = SizeToContent.WidthAndHeight;
+        UpdateLayout();
+        FreezeWindowBounds();
+        _boundsFrozen = true;
     }
 
     private void OnSwapRequested(object? sender, SwapRequestedEventArgs e) =>
@@ -266,6 +408,12 @@ public partial class MainWindow : Window
         {
             EndComposeUi(); // idempotent: a no-op when the error path already restored
         }
+
+        // Re-fit only now, with the composing status hidden: a re-fit triggered while
+        // "Composing new dictionary…" is up would measure that transient text into
+        // the window's width and freeze the slack. (The error path returns above —
+        // a failed compose keeps the old game and its old, still-fitting size.)
+        RefitWindowToContent();
     }
 
     /// <summary>The composing state (Step 13): board locked, Game menu — Settings
@@ -446,8 +594,10 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Swaps in a newly composed game: abort any in-flight playback, adopt the engine
-    /// (timings included), re-render the board wholesale (sizes may differ), reset the
-    /// round UI and re-title the window to the new dictionary size.
+    /// (timings included), re-render the board wholesale (sizes may differ), resize
+    /// the words panel to the new board's pixel height (Step 15), reset the round UI
+    /// and re-title the window to the new dictionary size. The window itself is
+    /// re-fitted by the caller once the composing chrome is gone.
     /// </summary>
     private void ApplyComposition(GameComposition game)
     {
@@ -455,9 +605,21 @@ public partial class MainWindow : Window
         _game = game;
         Board.Player.Timings = Engine.Config.AnimationMs;
         ResetRoundUi();
+        UpdateWordsPanelHeight();
         Title = $"TIARA — {game.WordCount:N0} words";
         AppliedCompositions++;
     }
+
+    /// <summary>
+    /// Ties the words list's viewport height to the board's pixel height
+    /// (boardSize × <see cref="TileView.CellSize"/>, Step 15): with the height
+    /// fixed, the <see cref="System.Windows.Controls.ScrollViewer"/> scrolls
+    /// internally and the window's size becomes stable per board size instead of
+    /// growing as words accumulate. Recalculated on every composition — the only
+    /// thing that changes the board's dimensions.
+    /// </summary>
+    private void UpdateWordsPanelHeight() =>
+        WordsScroll.Height = Engine.Config.BoardSize * TileView.CellSize;
 
     /// <summary>True while an off-thread composition is in flight (read-only
     /// diagnostic; the Step 13 harness asserts it mid-compose).</summary>
@@ -502,8 +664,36 @@ public partial class MainWindow : Window
     /// <summary>This round's longest word, empty before the first word (read-only diagnostic).</summary>
     public string RoundLongestWord => _roundLongestWord;
 
-    /// <summary>Words found this round, shuffle auto-clears included (read-only diagnostic).</summary>
-    public int WordsFound => _words.Count;
+    /// <summary>Words found this round, shuffle auto-clears included (read-only
+    /// diagnostic). Since Step 15 this is a running total, while the visible list
+    /// only holds the most recent move's entries — see <see cref="LastComboWordCount"/>.</summary>
+    public int WordsFound => _roundWordCount;
+
+    /// <summary>Entries currently in the words list — by Step 15 semantics exactly
+    /// the most recent move's/shuffle's word count (0 before the first move, and
+    /// after a failed swap or round reset) (read-only diagnostic).</summary>
+    public int LastComboWordCount => _words.Count;
+
+    /// <summary>The words list viewport's fixed height in px — boardSize ×
+    /// <see cref="TileView.CellSize"/> (read-only diagnostic; the Step 15 harness
+    /// asserts it tracks board-size changes).</summary>
+    public double WordsPanelHeight => WordsScroll.Height;
+
+    /// <summary>True once the window's bounds are explicit and stable — restored,
+    /// frozen from the first layout, or re-fitted after a board-size change
+    /// (read-only diagnostic; the Step 15 harness waits for the first freeze).</summary>
+    public bool IsBoundsFrozen => _boundsFrozen;
+
+    /// <summary>The config currently in play — what the Settings dialog pre-fills
+    /// from and what a restart recomposes with (read-only diagnostic).</summary>
+    public GameConfig EffectiveConfig => Engine.Config;
+
+    /// <summary>
+    /// A currently valid swap on the live board, or null on a dead board — the
+    /// engine's own answer (read-only diagnostic; the headless harness drives real
+    /// moves through <see cref="RequestSwap"/> without duplicating the search).
+    /// </summary>
+    public ((int Row, int Col) A, (int Row, int Col) B)? FindValidSwap() => Engine.FindAnyValidSwap();
 
     /// <summary>Successful player swaps this round (read-only diagnostic).</summary>
     public int MoveCount => _moveCount;
@@ -519,15 +709,17 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Round reset shared by restart and settings-apply: fresh visuals, zeroed
-    /// per-round stats — the words list, the move counter and the Step 14 round
-    /// summary (best combo / longest word / dead-board banner latch) all start over.
-    /// The status bar's Best is deliberately untouched: the all-time record survives
-    /// rounds and sessions alike.
+    /// per-round stats — the words list (which since Step 15 only ever holds the
+    /// last combo anyway), the move counter, the round word total and the Step 14
+    /// round summary (best combo / longest word / dead-board banner latch) all
+    /// start over. The status bar's Best is deliberately untouched: the all-time
+    /// record survives rounds and sessions alike.
     /// </summary>
     private void ResetRoundUi()
     {
         _words.Clear();
-        WordsText.Text = _words.Count.ToString();
+        _roundWordCount = 0;
+        WordsText.Text = "0";
         _moveCount = 0;
         MovesText.Text = "0";
         _roundBestCombo = 0;
@@ -548,6 +740,12 @@ public partial class MainWindow : Window
     /// <see cref="OnMoveCompleted"/> tell a real move apart from a shuffle's
     /// always-successful auto-clear log.
     /// </summary>
+    /// <remarks>
+    /// Step 15: the words list is "last combo" — it is emptied at the start of every
+    /// move and shuffle (failed swaps included: their words are, precisely, none),
+    /// so it always shows exactly the most recent move's words/waves. The round
+    /// totals live in <see cref="_roundWordCount"/> and are untouched by the clear.
+    /// </remarks>
     private async void RunMove(Func<IReadOnlyList<IEngineEvent>> play, bool countsAsPlayerSwap = false)
     {
         if (_isProcessingMove || _isComposing)
@@ -555,6 +753,7 @@ public partial class MainWindow : Window
 
         _isProcessingMove = true;
         _swapCountsAsMove = countsAsPlayerSwap;
+        _words.Clear(); // last-combo semantics: the new move's words replace the old
         Board.IsInputLocked = true;
         try
         {
@@ -572,7 +771,8 @@ public partial class MainWindow : Window
     private void OnWordFormed(string word, int wave)
     {
         _words.Add(new WordEntry(word, wave));
-        WordsText.Text = _words.Count.ToString();
+        _roundWordCount++;
+        WordsText.Text = _roundWordCount.ToString();
         if (word.Length > _roundLongestWord.Length)
             _roundLongestWord = word;
         UpdateRoundStats();
@@ -635,8 +835,9 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Refreshes the words panel's stats row from the per-round fields — words and
-    /// moves as plain counts, the combo as ×N (— before the first combo) and the
-    /// longest word upper-cased with its length (— before the first word).
+    /// moves as plain counts (the round total, not the per-move list length), the
+    /// combo as ×N (— before the first combo) and the longest word upper-cased with
+    /// its length (— before the first word).
     /// </summary>
     private void UpdateRoundStats()
     {
@@ -644,7 +845,7 @@ public partial class MainWindow : Window
         var longest = _roundLongestWord.Length > 0
             ? $"{_roundLongestWord.ToUpperInvariant()} ({_roundLongestWord.Length})"
             : "—";
-        RoundStatsBlock.Text = $"Words {_words.Count} · Moves {_moveCount}\nBest combo {combo}\nLongest {longest}";
+        RoundStatsBlock.Text = $"Words {_roundWordCount} · Moves {_moveCount}\nBest combo {combo}\nLongest {longest}";
     }
 
     /// <summary>
