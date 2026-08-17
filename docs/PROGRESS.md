@@ -21,7 +21,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ✅ done | `f02eb9d` |
 | 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ✅ done | `00a0547` |
 | 15 | `15-UI-FIXED-WINDOW-STATE.md` | Fixed window, last-combo words, persistent ui state | ✅ done | `7005954` |
-| 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ⬜ pending | — |
+| 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ✅ done | `1503518` |
 | 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ⬜ pending | — |
 | 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ⬜ pending | — |
 
@@ -151,3 +151,9 @@ Planned in `plan/15-UI-FIXED-WINDOW-STATE.md` … `plan/18-ENGINE-LETTER-MUTATIO
 - Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 96/96.
 - Subagent's headless harness (deleted after use; AppData backed up/restored): 68/68 — window 795×683 frozen through a 34-word session, per-move list counts, board-size refits + clamping, uistate round trip incl. bogus/corrupt states, full settings round trip.
 - Notes: status-bar Words count previously read the list length (accidentally cumulative); now a real round counter.
+
+### Step 16 — nlog crash & error logging (commit `1503518`)
+- NLog 5.5.1 (App only; Core dependency-free); `nlog.config` → `%AppData%/Tiara/logs/tiara.log` (daily rolling, keep 14; Info default; `TIARA_LOG_LEVEL` env var raises to Debug/Trace). Global hooks: DispatcherUnhandledException (survivable → log + MessageBox + continue, storm guard 5; startup/teardown or storm → Fatal + flush + crash), AppDomain.UnhandledException (Fatal + flush), UnobservedTaskException (Warn + observed). Log points: startup info (version/config/dictionary/seed), ShowGameError, compose failures, debug-level restart/dead-board, window close (final score/best). README gained "Troubleshooting & logs" (path, Win+R shortcut, debug recipe, bug-report checklist).
+- Checkpoint verified by orchestrator: build 0 errors (incl. package restore); `dotnet test` → 96/96; nlog.config + README section present.
+- Subagent's headless harness (deleted after use; per-process child apps since Application is a singleton; AppData backed up/restored): all scenarios green — startup info lines, dispatcher-exception capture-and-continue with canary, compose failure Error entry with exception text, TIARA_LOG_LEVEL=Debug takes effect, README content check.
+- Notes: "NUNit" in the request interpreted as NLog (NUnit is a test framework); explicit LoadConfigurationFromFile for deterministic config load; missing/broken nlog.config is a silent no-op so logging can never block startup.
