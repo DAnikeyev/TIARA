@@ -1,3 +1,4 @@
+using System.Windows;
 using Tiara.Core;
 
 namespace Tiara.App;
@@ -19,6 +20,14 @@ namespace Tiara.App;
 /// instantly. <see cref="Cancel"/> aborts playback entirely (Restart mid-animation).
 /// Durations come from <see cref="Timings"/> (<see cref="GameConfig.AnimationMs"/>
 /// in the app, shortened values in smoke tests).
+/// </remarks>
+/// <remarks>
+/// Step 11 makes matches readable: each removal wave first flashes its tiles amber
+/// (<see cref="TileView.Glow"/>), spawns one <see cref="PopupLabel"/> per distinct
+/// word at the word's centroid (<c>WORD +points</c>), and combo waves flash the
+/// centered <c>COMBO ×N</c> banner. Popups are fire-and-forget overlays on the
+/// board; skip/cancel and the end of every playback sweep them
+/// (<see cref="BoardControl.ClearPopups"/>), so none ever survives a move.
 /// </remarks>
 public sealed class AnimationPlayer
 {
@@ -98,6 +107,8 @@ public sealed class AnimationPlayer
                     case WaveStarted started:
                         _wave = started.Index;
                         WaveChanged?.Invoke(started.Index);
+                        if (started.Index > 0 && !_skipRequested && !_cancelled)
+                            _board.ShowComboBanner(started.Index); // combo waves get the centered flash
                         break;
                     case TilesRemoved removed:
                         await PlayRemoval(removed);
@@ -118,6 +129,7 @@ public sealed class AnimationPlayer
         {
             _isPlaying = false;
             _skipSignal = null;
+            _board.ClearPopups(); // no popup — however long its own life — survives its move's playback
         }
     }
 
@@ -135,6 +147,7 @@ public sealed class AnimationPlayer
         _skipSignal?.TrySetResult(true);
         foreach (var view in _board.Tiles)
             view.FastForward();
+        _board.ClearPopups(); // skip-click: overlays die with the fast-forward, not later
     }
 
     /// <summary>
@@ -162,13 +175,19 @@ public sealed class AnimationPlayer
     }
 
     /// <summary>
-    /// Reports the wave's words, then fades/shrinks all removed views out in parallel
-    /// and takes them off the canvas (dictionary included) once they are gone.
+    /// Reports the wave's words and spawns each one's popup (<c>WORD +points</c>) at
+    /// the word's centroid, then flashes all removed views amber (Step 11's glow),
+    /// fades/shrinks them out in parallel and takes them off the canvas (dictionary
+    /// included) once they are gone.
     /// </summary>
     private async Task PlayRemoval(TilesRemoved removed)
     {
-        foreach (var word in removed.Tiles.Select(t => t.Word).Distinct())
-            WordFormed?.Invoke(word, _wave);
+        foreach (var wordTiles in removed.Tiles.GroupBy(t => t.Word))
+        {
+            WordFormed?.Invoke(wordTiles.Key, _wave);
+            if (!_skipRequested && !_cancelled)
+                _board.ShowWordPopup(wordTiles.Key, _wave, CentroidOf(wordTiles.Select(t => t.Pos)));
+        }
 
         var views = removed.Tiles
             .Select(t => _board.TileById(t.TileId))
@@ -176,6 +195,8 @@ public sealed class AnimationPlayer
             .Select(v => v!)
             .ToList();
 
+        // The amber flash reads as "these tiles are the word" — then the fade takes them out.
+        await Task.WhenAll(views.Select(v => v.Glow(Effective(TileView.GlowMs))));
         await Task.WhenAll(views.Select(v => v.FadeOut(Effective(Timings.Remove))));
 
         if (_cancelled)
@@ -183,6 +204,25 @@ public sealed class AnimationPlayer
 
         foreach (var view in views)
             _board.RemoveTile(view.TileId);
+    }
+
+    /// <summary>
+    /// The pixel centroid of a word's removed cells (each cell's center averaged) —
+    /// where that word's popup spawns, right over the tiles that just cleared.
+    /// </summary>
+    private static Point CentroidOf(IEnumerable<TilePos> cells)
+    {
+        double x = 0, y = 0;
+        var count = 0;
+        foreach (var (row, col) in cells)
+        {
+            var corner = TileView.PositionOf(row, col);
+            x += corner.X + TileView.CellSize / 2;
+            y += corner.Y + TileView.CellSize / 2;
+            count++;
+        }
+
+        return count == 0 ? new Point(0, 0) : new Point(x / count, y / count);
     }
 
     /// <summary>One fall: the surviving tile keeps its id, so its view slides down to the new row.</summary>

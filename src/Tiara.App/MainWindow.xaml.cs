@@ -20,6 +20,13 @@ namespace Tiara.App;
 /// are on the UI thread.
 /// </summary>
 /// <remarks>
+/// Since Step 11 the score counts up: <see cref="UpdateStatusBar"/> steps the score
+/// text from its previous value to the new one over ~400 ms (an await loop — no
+/// timers). A newer update supersedes a running count-up, and each run ends on its
+/// exact target, so the value shown when <see cref="MoveFinished"/> settles is
+/// always the engine's authoritative score.
+/// </remarks>
+/// <remarks>
 /// The window owns a replaceable <see cref="GameComposition"/> (engine + dictionary):
 /// applying settings saves the config to <c>%AppData%/Tiara/config.json</c> via
 /// <see cref="ConfigStore"/>, composes a fresh game and re-renders wholesale — always
@@ -32,9 +39,21 @@ namespace Tiara.App;
 /// </remarks>
 public partial class MainWindow : Window
 {
+    /// <summary>Total duration of the score count-up, in ms.</summary>
+    private const int ScoreCountUpMs = 400;
+
+    /// <summary>One step of the score count-up, in ms — ~10 interpolated values shown.</summary>
+    private const int ScoreStepMs = 40;
+
     private GameComposition _game;
     private readonly ObservableCollection<WordEntry> _words = new();
     private bool _isProcessingMove;
+
+    /// <summary>The last score value written to the bar (the count-up's starting point).</summary>
+    private int _shownScore;
+
+    /// <summary>Generation of the running count-up; bumping it retires the previous run.</summary>
+    private int _scoreRun;
 
     private GameEngine Engine => _game.Engine;
 
@@ -246,12 +265,56 @@ public partial class MainWindow : Window
     private void UpdateNoMovesHint() =>
         NoMovesHint.Visibility = Engine.HasAnyValidSwap() ? Visibility.Collapsed : Visibility.Visible;
 
-    /// <summary>Refreshes the score and the combo indicator (×N for multi-wave moves, "—" otherwise).</summary>
+    /// <summary>
+    /// Refreshes the combo indicator (×N for multi-wave moves, "—" otherwise) and
+    /// starts the score count-up towards <paramref name="score"/>.
+    /// </summary>
     private void UpdateStatusBar(int score, int comboDepth)
     {
-        ScoreText.Text = score.ToString();
         // ComboDepth counts waves beyond the first, so 1 means two waves → ×2.
         ComboText.Text = comboDepth > 0 ? $"×{comboDepth + 1}" : "—";
+        StartScoreCountUp(score);
+    }
+
+    /// <summary>
+    /// Kicks off (or supersedes) the count-up: the newest call owns the score text —
+    /// the run it displaces stops writing at its next step and simply dies.
+    /// </summary>
+    private void StartScoreCountUp(int target) =>
+        _ = CountUpScoreAsync(++_scoreRun, _shownScore, target);
+
+    /// <summary>
+    /// Steps the score text from <paramref name="from"/> to <paramref name="to"/> over
+    /// ~<see cref="ScoreCountUpMs"/> ms on the UI thread — a plain await loop, so no
+    /// timer exists to clean up (an abandoned run's pending delay elapses and dies,
+    /// exactly like the animation player's gaps). The newest run always ends on its
+    /// exact target: the engine score from <see cref="MoveFinished"/> is authoritative.
+    /// </summary>
+    private async Task CountUpScoreAsync(int run, int from, int to)
+    {
+        if (from == to)
+        {
+            _shownScore = to;
+            ScoreText.Text = to.ToString();
+            return;
+        }
+
+        var steps = Math.Max(1, ScoreCountUpMs / ScoreStepMs);
+        for (var step = 1; step <= steps; step++)
+        {
+            await Task.Delay(ScoreStepMs);
+            if (run != _scoreRun)
+                return; // superseded by a newer update — it owns the text now
+
+            _shownScore = (int)Math.Round(from + (to - (double)from) * step / steps);
+            ScoreText.Text = _shownScore.ToString();
+        }
+
+        if (run != _scoreRun)
+            return;
+
+        _shownScore = to;
+        ScoreText.Text = to.ToString();
     }
 
     /// <summary>Surfaces a compose/persist failure without crashing; the running game is untouched.</summary>

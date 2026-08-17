@@ -32,6 +32,14 @@ namespace Tiara.App;
 /// (<see cref="SetLetterWithFlourish"/>) — all through the same pending-animation
 /// machinery, so every effect is FastForward-safe and leaves nothing behind.
 /// </remarks>
+/// <remarks>
+/// Step 11 adds the removal flash (<see cref="Glow"/>): the tile turns amber and
+/// pulses once on its own dedicated transform, separate from the removal shrink and
+/// the selection pop — one property per effect, so a glow never steals another
+/// running animation's clock. The per-animation bookkeeping itself moved to the
+/// shared <see cref="PendingAnimation"/> class, which the floating
+/// <see cref="PopupLabel"/> overlays use as well.
+/// </remarks>
 public sealed class TileView : Border
 {
     /// <summary>Edge length of one board cell in pixels; tiles fill it minus the gap.</summary>
@@ -51,6 +59,12 @@ public sealed class TileView : Border
     /// <summary>Duration of the shuffle letter flourish (fade down + fade in), in ms.</summary>
     private const int FlourishMs = 120;
 
+    /// <summary>Duration of the removal glow flash, in ms (Step 11).</summary>
+    public const int GlowMs = 140;
+
+    /// <summary>Peak of the one-shot removal glow pulse (1 → 1.12 → 1 over <see cref="GlowMs"/>).</summary>
+    private const double GlowPeak = 1.12;
+
     /// <summary>Easing for swap slides (and reverts): smooth in, smooth out.</summary>
     public static readonly IEasingFunction SwapEase = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
@@ -60,6 +74,9 @@ public sealed class TileView : Border
     /// <summary>Easing of the selection pop legs: quick out, soft settle back.</summary>
     private static readonly IEasingFunction PopEase = new CubicEase { EasingMode = EasingMode.EaseOut };
 
+    /// <summary>Easing of the glow pulse legs: same quick-out, soft-settle shape as the pop.</summary>
+    private static readonly IEasingFunction GlowEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
     private static readonly Brush NormalFill = Frozen(new SolidColorBrush(Color.FromRgb(0xF8, 0xF4, 0xE7)));
     private static readonly Brush HoverFill = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xFC, 0xF0)));
     private static readonly Brush NormalBorder = Frozen(new SolidColorBrush(Color.FromRgb(0x9E, 0x97, 0x86)));
@@ -68,6 +85,12 @@ public sealed class TileView : Border
     private static readonly Brush SelectedBorder = Frozen(new SolidColorBrush(Color.FromRgb(0xD4, 0x8A, 0x0A)));
     private static readonly Brush ConsonantBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3B, 0x3A, 0x36)));
     private static readonly Brush VowelBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xB2, 0x54, 0x1E)));
+
+    /// <summary>The removal flash (Step 11): a hot amber fill with a deeper amber rim.</summary>
+    private static readonly Brush GlowFill = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xC9, 0x4D)));
+
+    /// <summary>See <see cref="GlowFill"/>.</summary>
+    private static readonly Brush GlowBorder = Frozen(new SolidColorBrush(Color.FromRgb(0xE8, 0x8A, 0x06)));
 
     /// <summary>
     /// One shared drop shadow for every tile (Step 10): frozen, so a single instance
@@ -91,6 +114,13 @@ public sealed class TileView : Border
     /// </summary>
     private readonly ScaleTransform _popScale = new();
 
+    /// <summary>
+    /// A third scale sibling dedicated to the removal glow (Step 11) — its own
+    /// property for the same reason as <see cref="_popScale"/>: a glow never replaces
+    /// a running fade's or pop's animation clock.
+    /// </summary>
+    private readonly ScaleTransform _glowScale = new();
+
     /// <summary>Animations currently running on this view; empty whenever the tile is at rest.</summary>
     private readonly List<PendingAnimation> _pending = new();
 
@@ -108,7 +138,7 @@ public sealed class TileView : Border
         Width = Height = CellSize - Gap;
         CornerRadius = new CornerRadius(8);
         RenderTransformOrigin = new Point(0.5, 0.5); // shrink stays centered on the tile
-        RenderTransform = new TransformGroup { Children = { _translate, _scale, _popScale } };
+        RenderTransform = new TransformGroup { Children = { _translate, _scale, _popScale, _glowScale } };
         Effect = TileShadow;
         Child = new TextBlock
         {
@@ -283,6 +313,46 @@ public sealed class TileView : Border
     }
 
     /// <summary>
+    /// The removal flash (Step 11): the tile switches to the amber fill/border and
+    /// pulses once on the dedicated glow transform (1 → <see cref="GlowPeak"/> → 1)
+    /// over <paramref name="durationMs"/>. <see cref="AnimationPlayer"/> awaits this
+    /// before the fade-out of a removal wave. Skippable like every effect: a duration
+    /// of 0 only switches the fill, and a <see cref="FastForward"/> mid-pulse snaps
+    /// the scale back to 1 and resolves the returned task.
+    /// </summary>
+    public Task Glow(int durationMs)
+    {
+        // The amber swap is a plain local write; the awaitable, skippable part is the pulse.
+        Background = GlowFill;
+        BorderBrush = GlowBorder;
+        BorderThickness = new Thickness(2.5);
+
+        if (durationMs <= 0)
+            return Task.CompletedTask;
+
+        var x = new PendingAnimation(_glowScale, ScaleTransform.ScaleXProperty, 1.0, MakeGlowAnimation(durationMs), _pending);
+        var y = new PendingAnimation(_glowScale, ScaleTransform.ScaleYProperty, 1.0, MakeGlowAnimation(durationMs), _pending);
+        x.Start();
+        y.Start();
+        return Task.WhenAll(x.Task, y.Task);
+    }
+
+    private static DoubleAnimationUsingKeyFrames MakeGlowAnimation(int durationMs)
+    {
+        var animation = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = TimeSpan.FromMilliseconds(durationMs),
+            FillBehavior = FillBehavior.Stop, // as everywhere: the final value is written by the completion
+        };
+
+        animation.KeyFrames.Add(new EasingDoubleKeyFrame(
+            GlowPeak, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs * 0.35)), GlowEase));
+        animation.KeyFrames.Add(new EasingDoubleKeyFrame(
+            1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durationMs)), GlowEase));
+        return animation;
+    }
+
+    /// <summary>
     /// The removal effect: opacity and scale fall to 0 together over
     /// <paramref name="durationMs"/>, shrinking in place around the tile center. The
     /// caller removes the view from the canvas once the returned task completes.
@@ -395,68 +465,5 @@ public sealed class TileView : Border
     {
         freezable.Freeze();
         return freezable;
-    }
-
-    /// <summary>
-    /// One running per-property animation: its completion detaches the handler, stops
-    /// the clock, writes the final local value and resolves the task.
-    /// <see cref="Finish"/> does the same on demand — that is how
-    /// <see cref="TileView.FastForward"/> turns a running animation into an instant snap.
-    /// Works for plain <see cref="DoubleAnimation"/>s and keyframe timelines alike.
-    /// </summary>
-    private sealed class PendingAnimation
-    {
-        private readonly IAnimatable _owner;
-        private readonly DependencyProperty _property;
-        private readonly double _finalValue;
-        private readonly AnimationTimeline _animation;
-        private readonly List<PendingAnimation> _registry;
-        private readonly TaskCompletionSource<bool> _completion =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private EventHandler? _completedHandler;
-
-        public PendingAnimation(
-            IAnimatable owner,
-            DependencyProperty property,
-            double finalValue,
-            AnimationTimeline animation,
-            List<PendingAnimation> registry)
-        {
-            _owner = owner;
-            _property = property;
-            _finalValue = finalValue;
-            _animation = animation;
-            _registry = registry;
-        }
-
-        /// <summary>Completes when the animation reached its final value (or was fast-forwarded).</summary>
-        public Task Task => _completion.Task;
-
-        public void Start()
-        {
-            _completedHandler = OnCompleted;
-            _animation.Completed += _completedHandler;
-            _registry.Add(this);
-            _owner.BeginAnimation(_property, _animation);
-        }
-
-        private void OnCompleted(object? sender, EventArgs e) => Finish();
-
-        /// <summary>Stops the clock, fixes the final value and resolves — idempotent.</summary>
-        public void Finish()
-        {
-            if (_completedHandler is not null)
-            {
-                _animation.Completed -= _completedHandler; // never leak the handler into the timeline
-                _completedHandler = null;
-            }
-
-            _owner.BeginAnimation(_property, null);
-            if (_owner is DependencyObject element)
-                element.SetValue(_property, _finalValue);
-
-            _registry.Remove(this);
-            _completion.TrySetResult(true);
-        }
     }
 }

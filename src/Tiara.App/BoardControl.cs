@@ -23,6 +23,14 @@ namespace Tiara.App;
 /// <see cref="AnimationPlayer.RequestSkip"/> instead of being silently dropped, so
 /// impatient players can fast-forward a move.
 /// </remarks>
+/// <remarks>
+/// Step 11 adds the <see cref="PopupLabel"/> overlays: the player spawns one word
+/// popup per cleared word at the word's centroid and a combo banner per combo wave,
+/// both fire-and-forget — they never lock input (hit-testing off), retire themselves
+/// when their float-and-fade finishes, and are swept by <see cref="ClearPopups"/>
+/// on skip/cancel, at the end of every playback, and on <see cref="RenderBoard"/>,
+/// so no popup ever survives into the next move.
+/// </remarks>
 public sealed class BoardControl : Canvas
 {
     /// <summary>Checkerboard shade on even (row + col) cells.</summary>
@@ -31,7 +39,19 @@ public sealed class BoardControl : Canvas
     /// <summary>Checkerboard shade on odd (row + col) cells — one subtle step lighter.</summary>
     private static readonly Brush BackdropOdd = Frozen(new SolidColorBrush(Color.FromRgb(0x2A, 0x31, 0x40)));
 
+    /// <summary>Lifetime of a word popup (rise + fade), in ms.</summary>
+    private const int WordPopupMs = 700;
+
+    /// <summary>How far a word popup floats up, in px.</summary>
+    private const double WordPopupRisePx = 40;
+
+    /// <summary>Lifetime of the combo banner (fade in place), in ms.</summary>
+    private const int ComboBannerMs = 500;
+
     private readonly Dictionary<int, TileView> _tilesById = new();
+
+    /// <summary>The live popup overlays (word popups, combo banner); empty while idle.</summary>
+    private readonly List<PopupLabel> _popups = new();
     private Board? _board;
     private TilePos? _selected;
     private TilePos? _dragAnchor;
@@ -60,12 +80,14 @@ public sealed class BoardControl : Canvas
     /// non-empty cell at its cell position (translate transform — canvas offsets stay
     /// 0), a fresh (empty) selection, and the canvas sized to the board. Only called
     /// when the board is replaced wholesale (start, restart, shuffle, settings change)
-    /// — never after a move, which the animation player plays through instead.
+    /// — never after a move, which the animation player plays through instead. Any
+    /// live popups are swept first (<see cref="ClearPopups"/>).
     /// </summary>
     public void RenderBoard(Board board)
     {
         ArgumentNullException.ThrowIfNull(board);
 
+        ClearPopups();
         _board = board;
         _selected = null;
         _dragAnchor = null;
@@ -173,6 +195,75 @@ public sealed class BoardControl : Canvas
     {
         if (_tilesById.Remove(tileId, out var view))
             Children.Remove(view);
+    }
+
+    /// <summary>Snapshot of the live popup overlays (assertions, tests).</summary>
+    public IReadOnlyList<PopupLabel> Popups => _popups.ToList();
+
+    /// <summary>
+    /// Spawns a word popup (<c>WORD +points</c>) centered on <paramref name="centroid"/>
+    /// — the pixel center of the word's removed cells. It floats up
+    /// <see cref="WordPopupRisePx"/> while fading over <see cref="WordPopupMs"/>, then
+    /// retires itself. Fire-and-forget: never awaited, never blocks input.
+    /// </summary>
+    internal PopupLabel ShowWordPopup(string word, int wave, Point centroid) =>
+        ShowPopup(PopupLabel.WordScore(word, wave), centroid, WordPopupMs, WordPopupRisePx);
+
+    /// <summary>
+    /// Spawns the combo banner (<c>COMBO ×N</c>, N = wave+1) dead center on the board,
+    /// fading in place over <see cref="ComboBannerMs"/> — no rise, it is a flash, not a float.
+    /// </summary>
+    internal PopupLabel ShowComboBanner(int wave) =>
+        ShowPopup(PopupLabel.Combo(wave), new Point(Width / 2, Height / 2), ComboBannerMs, risePx: 0);
+
+    /// <summary>
+    /// The shared spawn path: measure, center on <paramref name="center"/>, add on top
+    /// of everything else, track — then play the popup's life and take it off again
+    /// when the animation (or a sweep) is done.
+    /// </summary>
+    private PopupLabel ShowPopup(PopupLabel popup, Point center, int durationMs, double risePx)
+    {
+        popup.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        SetLeft(popup, center.X - popup.DesiredSize.Width / 2);
+        SetTop(popup, center.Y - popup.DesiredSize.Height / 2);
+        Children.Add(popup);
+        _popups.Add(popup);
+        _ = RetireWhenDoneAsync(popup, durationMs, risePx);
+        return popup;
+    }
+
+    /// <summary>
+    /// The popup's self-retirement: wait out the float-and-fade (animations tick on
+    /// the dispatcher, so this resumes on the UI thread), then untrack. If a sweep
+    /// removed the popup meanwhile, <see cref="RemovePopup"/> is simply a no-op.
+    /// </summary>
+    private async Task RetireWhenDoneAsync(PopupLabel popup, int durationMs, double risePx)
+    {
+        await popup.PlayAsync(durationMs, risePx);
+        RemovePopup(popup);
+    }
+
+    /// <summary>
+    /// Takes one popup off the canvas and out of the tracking list, stopping any
+    /// still-running clocks; no-op for unknown (already removed) popups.
+    /// </summary>
+    internal void RemovePopup(PopupLabel popup)
+    {
+        if (!_popups.Remove(popup))
+            return;
+
+        popup.FastForward(); // a popup removed mid-flight must not keep a live clock
+        Children.Remove(popup);
+    }
+
+    /// <summary>
+    /// Removes every popup instantly — the skip-click/cancel path, the end of every
+    /// playback (a popup never survives its move), and the wholesale re-render.
+    /// </summary>
+    internal void ClearPopups()
+    {
+        while (_popups.Count > 0)
+            RemovePopup(_popups[0]);
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
