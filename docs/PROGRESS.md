@@ -17,7 +17,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 09 | `09-UI-MENU-HELP.md` | Menu bar (Game/Help), How-to-Play & About, status bar | ✅ done | `75592d0` |
 | 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop | ✅ done | `21360db` |
 | 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ✅ done | `93e36d5` |
-| 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ⬜ pending | — |
+| 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ✅ done | `c70d6ba` |
 | 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ⬜ pending | — |
 | 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ⬜ pending | — |
 
@@ -104,3 +104,9 @@ Planned in `plan/09-UI-MENU-HELP.md` … `plan/14-UI-SCORE-STATS.md` (committed 
 - Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 93/93 (zero Core changes — points derived as Word.Length × (wave+1)).
 - Subagent's headless harness (deleted after use): 43/43 — real single-wave and 4-wave-combo moves show popups with exact texts during playback and leave none after; skip/cancel/render sweep clean; failed swaps produce no glow/popups; count-up passes intermediates, settles at engine score, superseded runs never show stale values.
 - Notes: harness lesson — WPF animation clocks need a rendered (off-screen shown) window to tick; documented in the harness header before deletion.
+
+### Step 12 — hints & selection affordance (commit `c70d6ba`)
+- Core: `GameEngine.FindAnyValidSwap()` (row-major, right-then-down, via the existing swap-find-revert brute force; null on dead boards) + 3 unit tests (pair validity + board untouched, dead-board null, deterministic order). UI: golden outlines on the orthogonal neighbors of a selected tile (pure cell math, hit-testing untouched); Game → Hint (`H`) pulses the two hint tiles 3× reusing the Glow effect, generation-guarded so hints never fire into move animations; dead board → red flash of the status hint; `Moves: N` counts successful swaps only (call-site flag excludes shuffle auto-clears), resets on New Board/settings; cheatsheet gains H.
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 96/96 (93 + 3 new).
+- Subagent's headless harness (deleted after use): 35/35 — real-board FindAnyValidSwap verification, affordance show/clear/restore semantics, hint pulses exactly the pair (twice → 6 pulses), board/score untouched, Moves counting across a success/fail/shuffle/restart script, dead-board flash.
+- Notes: `MainWindow.ShowHint()` public so the harness drives the real command path; read-only diagnostic hooks (`AffordanceCells`, `SelectedCell`, `GlowPulses`) follow the codebase's assertions pattern.
