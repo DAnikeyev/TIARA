@@ -19,6 +19,21 @@ dotnet test                         # run unit tests (Tiara.Tests, xUnit)
 
 The game model lives in `src/Tiara.Core` (UI-free, fully unit-testable), the WPF UI in `src/Tiara.App`, and the tests in `src/Tiara.Tests`. There is also an Android frontend in `src/Tiara.Mobile` — see [Play on Android from Windows](#play-on-android-from-windows).
 
+## Build a Windows release
+
+A self-contained single-file build (runs on any 64-bit Windows, no .NET install needed):
+
+```
+dotnet publish src/Tiara.App -c Release -r win-x64 --self-contained true ^
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true ^
+  -p:EnableCompressionInSingleFile=true -o release/Tiara-win-x64
+```
+
+Output: `release/Tiara-win-x64/` — the exe plus the `data/` folder (dictionaries + default
+config) and `nlog.config`; ship the whole folder (or zip it) together. The `release/`
+directory is git-ignored. Framework-dependent variant: drop `--self-contained` and the
+single-file properties for a tiny build that requires the .NET 8 runtime.
+
 ## Troubleshooting & logs
 
 Every crash and handled error is written to a rolling log file (NLog):

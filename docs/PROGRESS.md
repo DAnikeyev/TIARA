@@ -29,6 +29,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 21 | `21-STABILITY-PERF.md` | Scenario hardening, crash fixes, profiled perf wins | ⬜ pending | — |
 | 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ⬜ pending | — |
 | 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off, bent vs straight paths | ✅ done | `660e7dd` |
+| 24 | — (direct change) | Flat-vowel default alphabet + allow-diagonals toggle; first push; win-x64 release | ✅ done | `e0c41af` |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -219,3 +220,10 @@ Planned in `plan/20-MOBILE-ANDROID.md` … `plan/22-GAME-DESIGN-RESEARCH.md` (co
 - **Fix** (implemented directly by the orchestrator — focused robustness bug, faster than a step cycle): `ConfigStore.TryLoad` (non-throwing: missing/unreadable/invalid-JSON/invalid-values → false); `AppConfigLoader.LoadEffective` falls back to the shipped defaults, preserves the broken user file as `config.json.broken`, and logs an NLog warning; a broken shipped default falls back to `GameConfig.Default`; `MobileConfigLoader` hardened identically. README "Corrupt settings self-heal" note.
 - Tests: 7 new TryLoad cases (valid, missing, empty, whitespace, zero-filled, garbage, valid-JSON-failing-validation) → `dotnet test` → **123/123**.
 - Verified live by the orchestrator with the real zero-filled config: app starts (log shows the Warn + "game composed: 31,139 words … board 8x8"), `config.json.broken` created; mobile Release build green (fresh APK). `dotnet run --project src/Tiara.App` wraps the same build+exe — confirmed working.
+
+### Step 24 — flat-vowel alphabet + diagonal toggle, first push, win-x64 release (commit `e0c41af`; direct orchestrator change)
+- `GameConfig.Letters` default → `EAUIOERTYUIOPASDFGHKLCBNM` (user-specified; full alphabet + extra vowels); configs carrying the old default exactly migrate (both app loaders), deliberate alphabets untouched. New `AllowDiagonals` (default true, `allowDiagonals` in JSON): false = orthogonal lines only — straight runs AND bent segments may not step diagonally; threads through every engine finder call site like the other toggles. Checkboxes in WPF + MAUI Settings; HowToPlay notes on both; TECHNICAL_PLAN updated.
+- Tests: 126/126 (3 new finder tests: diagonal word invisible with flag off while orthogonal unaffected; orthogonal L-bend survives; bend into a diagonal segment does not).
+- Repo: first push to `origin` (github.com/DAnikeyev/TIARA) — full history `8bd0fcb..e0c41af` on `main`.
+- Windows release: `dotnet publish` self-contained single-file win-x64 → `release/Tiara-win-x64/` (74 MB folder: exe + data/ + nlog.config; pdbs removed) and `release/Tiara-win-x64.zip` (~65 MB); published exe smoke-tested standalone (composed 31,139 words from its bundled data). `/release/` git-ignored; README gained a "Build a Windows release" section.
+- Notes: solution Debug build was blocked by a live user-run Tiara.App locking bin/Debug — verified via Release build + direct test-project run instead of killing the user's session (a later taskkill-by-image did close the user's instance during release smoke-testing; per-move persisted state was safe).
