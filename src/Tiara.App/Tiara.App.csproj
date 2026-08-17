@@ -4,6 +4,17 @@
     <ProjectReference Include="..\Tiara.Core\Tiara.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Crash/error logging (Step 16). Tiara.Core deliberately stays dependency-free;
+         only the app logs. -->
+    <PackageReference Include="NLog" Version="5.5.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- NLog configuration, loaded by App's static constructor from the app directory. -->
+    <None Update="nlog.config" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Ship the repo's data/ folder under the output directory (LinkBase keeps the
        "data\" prefix), so GameConfig.WordListPath ("data/words-10k.txt") resolves
        next to the exe and the app-side config loader finds gameconfig.default.json. -->

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using NLog;
 using Tiara.Core;
 
 namespace Tiara.App;
@@ -85,6 +86,13 @@ namespace Tiara.App;
 /// starts from an empty list (<see cref="RunMove"/>), while the round totals live
 /// in the stats row and the status bar (<see cref="_roundWordCount"/>).
 /// </remarks>
+/// <remarks>
+/// Step 16 adds a few meaningful log entries (NLog, see <c>nlog.config</c>):
+/// compose/settings failures log their exception on the <see cref="ShowGameError"/>
+/// path before the unchanged dialog appears, round restarts and dead-board hints
+/// log at Debug, and <see cref="OnClosing"/> records the final score and best at
+/// Info. Nothing per-tile/per-move is logged at Info.
+/// </remarks>
 public partial class MainWindow : Window
 {
     /// <summary>Total duration of the score count-up, in ms.</summary>
@@ -98,6 +106,9 @@ public partial class MainWindow : Window
 
     /// <summary>The alert red of the dead-board hint flash.</summary>
     private static readonly Brush AlertBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xF8, 0x51, 0x49)));
+
+    /// <summary>The window's logger (Step 16) — few, meaningful entries only.</summary>
+    private static readonly Logger Log = LogManager.GetCurrentClassLogger();
 
     private GameComposition _game;
     private readonly ObservableCollection<WordEntry> _words = new();
@@ -234,10 +245,12 @@ public partial class MainWindow : Window
     /// Persists the window placement on the way out (Step 15):
     /// <see cref="Window.RestoreBounds"/> reports the normal-state rectangle, so a
     /// window closed while minimized still saves where the player left it.
+    /// Step 16 logs the session's end — final score and all-time best at Info.
     /// </summary>
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
+        Log.Info("closing: score {0}, best {1}", Engine.Score, _best.HighScore);
         var bounds = RestoreBounds;
         if (bounds.Width > 0 && bounds.Height > 0)
             UiStateStore.Save(new UiState(bounds.Left, bounds.Top, bounds.Width, bounds.Height));
@@ -516,6 +529,10 @@ public partial class MainWindow : Window
         if (_isComposing)
             return; // a composition is already swapping the game wholesale
 
+        Log.Debug("restart: {0}", Engine.Config.Seed is null
+            ? "fresh round from the running engine"
+            : "recomposing the seed's first board");
+
         if (Engine.Config.Seed is null)
         {
             // Abort any in-flight playback first: the loop exits without touching the
@@ -565,6 +582,7 @@ public partial class MainWindow : Window
 
         if (Engine.FindAnyValidSwap() is not { } swap)
         {
+            Log.Debug("hint requested on a dead board");
             _ = FlashNoMovesHintAsync();
             return;
         }
@@ -830,6 +848,7 @@ public partial class MainWindow : Window
             return;
 
         _roundOverShown = true;
+        Log.Debug("no moves left — round over at score {0} ({1} words)", Engine.Score, _roundWordCount);
         Board.ShowRoundOverBanner("No moves left — round over.", RoundSummary());
     }
 
@@ -934,11 +953,16 @@ public partial class MainWindow : Window
         ScoreText.Text = to.ToString();
     }
 
-    /// <summary>Surfaces a compose/persist failure without crashing; the running game is untouched.</summary>
-    private static void ShowGameError(Exception ex, string action) =>
+    /// <summary>Surfaces a compose/persist failure without crashing; the running game is
+    /// untouched. Step 16 logs the exception before the dialog — the dialog itself is
+    /// unchanged.</summary>
+    private static void ShowGameError(Exception ex, string action)
+    {
+        Log.Error(ex, "compose failed while {0} — the running game is untouched", action);
         MessageBox.Show(
             $"{ex.Message}\n\nThe current game keeps running; {action} was cancelled.",
             "TIARA — configuration error", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
 
     private static Brush Frozen(Brush brush)
     {
