@@ -1,0 +1,23 @@
+<Window x:Class="Tiara.App.LoadingWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TIARA — loading dictionary…"
+        Background="#1B1F27"
+        Foreground="#C9D1D9"
+        SizeToContent="WidthAndHeight"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False">
+    <!-- Step 13's startup splash: a borderless-looking minimal note shown (after a
+         delay, see App.LoaderDelayMs) only while the dictionary is actually being
+         loaded off-thread. It is never interactive — the game cannot start yet. -->
+    <Border Background="#20262F" BorderBrush="#2C333F" BorderThickness="1"
+            CornerRadius="8" Padding="28,16" Margin="12">
+        <StackPanel Orientation="Horizontal">
+            <!-- A spinner stand-in that never spins: the window lives too briefly to
+                 justify an animation clock; the animated dots read as "working". -->
+            <TextBlock Text="Loading dictionary…" FontSize="14" VerticalAlignment="Center" />
+            <TextBlock Text="   ● ● ●" FontSize="10" Foreground="#768390" VerticalAlignment="Center" />
+        </StackPanel>
+    </Border>
+</Window>

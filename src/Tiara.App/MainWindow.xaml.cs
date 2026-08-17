@@ -45,6 +45,16 @@ namespace Tiara.App;
 /// (and every round reset) <see cref="UpdateNoMovesHint"/> re-checks
 /// <see cref="GameEngine.HasAnyValidSwap"/> and surfaces the Shuffle hint on a dead board.
 /// </remarks>
+/// <remarks>
+/// Step 13 makes every recomposition async (<see cref="ComposeAndApplyAsync"/>): the
+/// compose runs on a background thread behind a composing UI — the board input lock
+/// (reused from move playback; the player is NOT cancelled, the old game stays on
+/// screen and its in-flight animations may finish), the Game menu disabled (Settings
+/// included — no second apply), a wait cursor and the "Composing new dictionary…"
+/// status. The flag-guard makes re-entry (double clicks, R/S keys mid-compose) a
+/// no-op, so exactly one composition ever applies. No <c>ConfigureAwait(false)</c>:
+/// everything after each await runs on the UI thread.
+/// </remarks>
 public partial class MainWindow : Window
 {
     /// <summary>Total duration of the score count-up, in ms.</summary>
@@ -62,6 +72,15 @@ public partial class MainWindow : Window
     private GameComposition _game;
     private readonly ObservableCollection<WordEntry> _words = new();
     private bool _isProcessingMove;
+
+    /// <summary>
+    /// True while a settings/restart composition runs on a background thread
+    /// (Step 13). Set synchronously before the first await — that is the
+    /// re-entry guard against double applies — and checked by
+    /// <see cref="RunMove"/> and the round commands so nothing races the
+    /// wholesale game swap of <see cref="ApplyComposition"/>.
+    /// </summary>
+    private bool _isComposing;
 
     /// <summary>
     /// True while the move being played originated from a player swap — only then may
@@ -111,27 +130,92 @@ public partial class MainWindow : Window
 
     private void OnHintClick(object sender, RoutedEventArgs e) => ShowHint();
 
-    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    private async void OnSettingsClick(object sender, RoutedEventArgs e)
     {
+        if (_isComposing)
+            return; // an apply is already composing — the menu is disabled, belt and braces
+
         var dialog = new SettingsWindow(Engine.Config) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Result is not { } config)
             return; // cancelled → discard
 
-        GameComposition composed;
+        await ApplySettingsAsync(config);
+    }
+
+    /// <summary>
+    /// The settings-apply path once a validated config exists (public so the
+    /// Step 13 headless harness drives the real async path; the menu handler is
+    /// just dialog + this). Re-entrant calls while a composition is in flight
+    /// return immediately — the double-apply guard.
+    /// </summary>
+    public Task ApplySettingsAsync(GameConfig config) =>
+        ComposeAndApplyAsync(config, "applying settings", persist: true);
+
+    /// <summary>
+    /// Compose-then-apply, shared by settings and seeded restart (Step 13). The
+    /// composition runs on a background thread (<see cref="GameSetup.Compose"/>
+    /// is pure BCL, no UI affinity) behind the composing UI — see
+    /// <see cref="BeginComposeUi"/>. The old game is NOT torn down while the new
+    /// one builds: the player is not cancelled (a running animation finishes
+    /// under the lock) and the old engine stays untouched until the swap, so
+    /// the board behind the wait cursor is always a consistent, live game.
+    /// Back on the UI thread the ordering is exactly the synchronous-era one —
+    /// compose, then persist, then <see cref="ApplyComposition"/> — so a broken
+    /// word-list path never destroys the running game. Expected failures
+    /// (<see cref="ConfigException"/>, <see cref="IOException"/>) restore the
+    /// UI first and then show <see cref="ShowGameError"/>; anything unexpected
+    /// escapes to the dispatcher (never swallowed).
+    /// </summary>
+    private async Task ComposeAndApplyAsync(GameConfig config, string errorAction, bool persist)
+    {
+        if (_isComposing)
+            return;
+
+        _isComposing = true;
+        BeginComposeUi();
         try
         {
-            // Compose first: a broken word-list path must not destroy the running game.
-            // Only when the whole game builds does the config get persisted and applied.
-            composed = GameSetup.Compose(config);
-            ConfigStore.Save(config, AppConfigLoader.UserConfigPath);
+            var composed = await Task.Run(() => GameSetup.Compose(config)); // resumes on the UI thread
+            if (persist)
+                ConfigStore.Save(config, AppConfigLoader.UserConfigPath);
+            ApplyComposition(composed); // always a fresh round — no confirmation (prototype)
         }
         catch (Exception ex) when (ex is ConfigException or IOException)
         {
-            ShowGameError(ex, "applying settings");
+            EndComposeUi(); // restore the old game's controls before the modal covers them
+            ShowGameError(ex, errorAction);
             return;
         }
+        finally
+        {
+            EndComposeUi(); // idempotent: a no-op when the error path already restored
+        }
+    }
 
-        ApplyComposition(composed); // always a fresh round — no confirmation (prototype)
+    /// <summary>The composing state (Step 13): board locked, Game menu — Settings
+    /// included — disabled, "Composing new dictionary…" status up, wait cursor.</summary>
+    private void BeginComposeUi()
+    {
+        Board.IsInputLocked = true;
+        GameMenu.IsEnabled = false;
+        ComposingStatus.Visibility = Visibility.Visible;
+        Cursor = Cursors.Wait;
+    }
+
+    /// <summary>Ends the composing state. Idempotent, so the error path can
+    /// restore the UI before its MessageBox and the finally clause follows as a
+    /// harmless no-op. Clearing the input lock here also covers the move that
+    /// was still animating when composing began (its own finally defers to this).</summary>
+    private void EndComposeUi()
+    {
+        if (!_isComposing)
+            return;
+
+        _isComposing = false;
+        Board.IsInputLocked = false;
+        GameMenu.IsEnabled = true;
+        ComposingStatus.Visibility = Visibility.Collapsed;
+        Cursor = null; // null restores the default cursor
     }
 
     private void OnHowToPlayClick(object sender, RoutedEventArgs e) =>
@@ -194,8 +278,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RestartRound()
+    private async void RestartRound()
     {
+        if (_isComposing)
+            return; // a composition is already swapping the game wholesale
+
         if (Engine.Config.Seed is null)
         {
             // Abort any in-flight playback first: the loop exits without touching the
@@ -207,16 +294,12 @@ public partial class MainWindow : Window
         }
 
         // A pinned seed replays the seed's first board on every restart, so recompose
-        // (the dictionary is cached — this costs one board generation). If the word
-        // list vanished since startup, the current game keeps running.
-        try
-        {
-            ApplyComposition(GameSetup.Compose(Engine.Config));
-        }
-        catch (Exception ex) when (ex is ConfigException or IOException)
-        {
-            ShowGameError(ex, "restart");
-        }
+        // (the dictionary is usually cached — this costs one board generation) — off
+        // the UI thread through the same guarded async path as settings-apply since
+        // Step 13, but persisting nothing (the config was already persisted when it
+        // was applied). If the word list vanished since startup, the current game
+        // keeps running.
+        await ComposeAndApplyAsync(Engine.Config, "restart", persist: false);
     }
 
     private void ShuffleBoard() =>
@@ -284,7 +367,25 @@ public partial class MainWindow : Window
         Board.Player.Timings = Engine.Config.AnimationMs;
         ResetRoundUi();
         Title = $"TIARA — {game.WordCount:N0} words";
+        AppliedCompositions++;
     }
+
+    /// <summary>True while an off-thread composition is in flight (read-only
+    /// diagnostic; the Step 13 harness asserts it mid-compose).</summary>
+    public bool IsComposing => _isComposing;
+
+    /// <summary>The board input-lock state (read-only diagnostic; the Step 13
+    /// harness asserts input is locked while composing and re-enabled after).</summary>
+    public bool IsBoardInputLocked => Board.IsInputLocked;
+
+    /// <summary>Whether the Game menu is enabled (read-only diagnostic; the
+    /// Step 13 harness asserts it is disabled while composing).</summary>
+    public bool IsGameMenuEnabled => GameMenu.IsEnabled;
+
+    /// <summary>Compositions applied so far, the constructor's initial one
+    /// included (read-only diagnostic; the Step 13 harness's double-apply
+    /// guard assertion counts these).</summary>
+    public int AppliedCompositions { get; private set; }
 
     /// <summary>Round reset shared by restart and settings-apply: fresh visuals, zeroed stats.</summary>
     private void ResetRoundUi()
@@ -309,7 +410,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async void RunMove(Func<IReadOnlyList<IEngineEvent>> play, bool countsAsPlayerSwap = false)
     {
-        if (_isProcessingMove)
+        if (_isProcessingMove || _isComposing)
             return;
 
         _isProcessingMove = true;
@@ -323,7 +424,8 @@ public partial class MainWindow : Window
         {
             _isProcessingMove = false;
             _swapCountsAsMove = false;
-            Board.IsInputLocked = false;
+            if (!_isComposing)
+                Board.IsInputLocked = false; // while composing, EndComposeUi owns the lock
         }
     }
 

@@ -123,7 +123,7 @@
     </Window.Resources>
     <DockPanel>
         <Menu DockPanel.Dock="Top">
-            <MenuItem Header="Game">
+            <MenuItem x:Name="GameMenu" Header="Game">
                 <MenuItem Header="New Board" InputGestureText="R" Click="OnRestartClick" />
                 <MenuItem Header="Shuffle" InputGestureText="S" Click="OnShuffleClick" />
                 <Separator />
@@ -162,6 +162,12 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="R — New Board    S — Shuffle    H — Hint    click a playing move to skip it"
                                Foreground="#8B949E" FontSize="11" VerticalAlignment="Center" />
+                    <!-- Step 13: shown only while a settings/restart composition runs
+                         off-thread; the Game menu and the board are locked meanwhile. -->
+                    <TextBlock x:Name="ComposingStatus" Text="Composing new dictionary…"
+                               Foreground="#E3B341" FontWeight="SemiBold" FontSize="11"
+                               Margin="12,0,0,0" VerticalAlignment="Center"
+                               Visibility="Collapsed" />
                     <TextBlock x:Name="NoMovesHint" Text="No moves — press Shuffle"
                                Foreground="#E3B341" FontWeight="SemiBold" FontSize="11"
                                Margin="12,0,0,0" VerticalAlignment="Center"
