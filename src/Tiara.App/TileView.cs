@@ -197,6 +197,15 @@ public sealed class TileView : Border
     /// <summary>See <see cref="Row"/>.</summary>
     public int Col { get; private set; }
 
+    /// <summary>
+    /// Raised on every cell change (old and new cell), so <see cref="BoardControl"/>
+    /// can keep its cell→view index current — <see cref="BoardControl.TileAt"/> stays
+    /// O(1) instead of scanning all views (Step 21). The single funnel is
+    /// <see cref="SetCellCore"/>; animations never fire it (they only animate the
+    /// transform towards the already-recorded target cell).
+    /// </summary>
+    internal event Action<TileView, int, int, int, int>? CellChanged;
+
     /// <summary>The translate transform carrying the cell position — the source of truth for where the tile is.</summary>
     public TranslateTransform Translate => _translate;
 
@@ -304,11 +313,27 @@ public sealed class TileView : Border
     /// </summary>
     public void SetCell(int row, int col)
     {
-        Row = row;
-        Col = col;
+        SetCellCore(row, col);
         var position = PositionOf(row, col);
         _translate.X = position.X;
         _translate.Y = position.Y;
+    }
+
+    /// <summary>
+    /// The single place <see cref="Row"/>/<see cref="Col"/> change: updates the fields
+    /// and raises <see cref="CellChanged"/> (unless nothing moved). The board control
+    /// keeps its cell→view index current through that event.
+    /// </summary>
+    private void SetCellCore(int row, int col)
+    {
+        if (Row == row && Col == col)
+            return;
+
+        var oldRow = Row;
+        var oldCol = Col;
+        Row = row;
+        Col = col;
+        CellChanged?.Invoke(this, oldRow, oldCol, row, col);
     }
 
     /// <summary>
@@ -326,8 +351,7 @@ public sealed class TileView : Border
 
         ease ??= SwapEase;
         var target = PositionOf(row, col);
-        Row = row;
-        Col = col;
+        SetCellCore(row, col); // the cell is the target from now on; the transform slides towards it
 
         var x = Animate(_translate, TranslateTransform.XProperty, target.X, durationMs, ease);
         var y = Animate(_translate, TranslateTransform.YProperty, target.Y, durationMs, ease);

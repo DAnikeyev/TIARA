@@ -92,6 +92,16 @@ public sealed class BoardControl : Canvas
 
     private readonly Dictionary<int, TileView> _tilesById = new();
 
+    /// <summary>
+    /// Cell→view index (Step 21): kept current through each view's
+    /// <see cref="TileView.CellChanged"/> so <see cref="TileAt"/> is a dictionary hit
+    /// instead of a scan over every view — the swap/hint lookups used to cost O(views)
+    /// each, which a 20×20 board's cascades felt. A cell is claimed by whoever moved
+    /// into it last; a view leaving its old cell only clears the slot when it still
+    /// owns it (two views trade cells in one swap without fighting over entries).
+    /// </summary>
+    private readonly Dictionary<(int Row, int Col), TileView> _tilesByCell = new();
+
     /// <summary>The live popup overlays (word popups, combo banner); empty while idle.</summary>
     private readonly List<PopupLabel> _popups = new();
 
@@ -171,6 +181,7 @@ public sealed class BoardControl : Canvas
 
         Children.Clear();
         _tilesById.Clear();
+        _tilesByCell.Clear();
 
         Width = Height = board.Size * TileView.CellSize;
 
@@ -179,10 +190,7 @@ public sealed class BoardControl : Canvas
         foreach (var (row, col, tile) in board.Cells)
         {
             var view = new TileView(tile.Id, tile.Letter);
-            SetLeft(view, 0);
-            SetTop(view, 0);
-            view.SetCell(row, col);
-            _tilesById[tile.Id] = view;
+            TrackView(view, row, col);
             Children.Add(view);
         }
     }
@@ -333,35 +341,61 @@ public sealed class BoardControl : Canvas
     /// <summary>Snapshot of all live tile views (assertions, fast-forwarding a whole board).</summary>
     public IReadOnlyList<TileView> Tiles => _tilesById.Values.ToList();
 
-    /// <summary>The view currently occupying a cell — swaps find their two tiles by their pre-move cells.</summary>
-    internal TileView? TileAt(int row, int col)
-    {
-        foreach (var view in _tilesById.Values)
-        {
-            if (view.Row == row && view.Col == col)
-                return view;
-        }
+    /// <summary>
+    /// The view currently occupying a cell — swaps find their two tiles by their
+    /// pre-move cells. A dictionary hit on the cell index (Step 21); a view is
+    /// indexed by its target cell the moment a move starts, exactly the cell
+    /// <see cref="TileView.Row"/>/<see cref="TileView.Col"/> always reported.
+    /// </summary>
+    internal TileView? TileAt(int row, int col) =>
+        _tilesByCell.TryGetValue((row, col), out var view) ? view : null;
 
-        return null;
+    /// <summary>
+    /// Registers a fresh view with both indexes: the id map, the cell map, and the
+    /// <see cref="TileView.CellChanged"/> hook that keeps the cell map current as the
+    /// animation player moves the view around.
+    /// </summary>
+    private void TrackView(TileView view, int row, int col)
+    {
+        SetLeft(view, 0);
+        SetTop(view, 0);
+        view.SetCell(row, col);
+        view.CellChanged += OnViewCellChanged;
+        _tilesById[view.TileId] = view;
+        _tilesByCell[(row, col)] = view;
+    }
+
+    /// <summary>
+    /// The <see cref="TileView.CellChanged"/> handler: the view releases its old cell
+    /// (only when the slot still points at it — a swap's two views trade cells) and
+    /// claims the new one.
+    /// </summary>
+    private void OnViewCellChanged(TileView view, int oldRow, int oldCol, int newRow, int newCol)
+    {
+        if (_tilesByCell.TryGetValue((oldRow, oldCol), out var occupant) && occupant == view)
+            _tilesByCell.Remove((oldRow, oldCol));
+        _tilesByCell[(newRow, newCol)] = view;
     }
 
     /// <summary>Creates a spawned tile's view already placed at (row, col) and tracked by id.</summary>
     internal TileView CreateTile(int tileId, char letter, int row, int col)
     {
         var view = new TileView(tileId, letter);
-        SetLeft(view, 0);
-        SetTop(view, 0);
-        view.SetCell(row, col);
-        _tilesById[tileId] = view;
+        TrackView(view, row, col);
         Children.Add(view);
         return view;
     }
 
-    /// <summary>Takes a removed tile's view off the canvas and out of the id dictionary; no-op for unknown ids.</summary>
+    /// <summary>Takes a removed tile's view off the canvas and out of both indexes; no-op for unknown ids.</summary>
     internal void RemoveTile(int tileId)
     {
         if (_tilesById.Remove(tileId, out var view))
+        {
+            view.CellChanged -= OnViewCellChanged;
+            if (_tilesByCell.TryGetValue((view.Row, view.Col), out var occupant) && occupant == view)
+                _tilesByCell.Remove((view.Row, view.Col));
             Children.Remove(view);
+        }
     }
 
     /// <summary>Snapshot of the live popup overlays (assertions, tests).</summary>

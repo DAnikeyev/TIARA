@@ -32,6 +32,10 @@ public static class ConfigStore
         try
         {
             var json = File.ReadAllText(path);
+            // A stray leading BOM character (double-BOM files from appended writes,
+            // some editors) would fail the deserializer before any content is seen.
+            if (json.Length > 0 && json[0] == '\uFEFF')
+                json = json.Substring(1);
             config = JsonSerializer.Deserialize<GameConfig>(json, SerializerOptions);
         }
         catch (JsonException ex)

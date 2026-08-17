@@ -321,6 +321,139 @@ public class WordFinderTests
         Assert.Equal(new[] { (2, 0), (2, 1), (2, 2), (2, 3), (2, 4) }, word.Path);
     }
 
+    // ---- Step 21: start bounding (far starts pruned, contract intact) ---------
+
+    /// <summary>
+    /// The start-bounding rule (a recorded word's anchor lies within maxDepth-1
+    /// king-moves of the start) must never drop a word at its exact boundary: here
+    /// the anchor is the word's LAST cell, the word is the trie's longest, and the
+    /// start sits exactly maxDepth-1 cells away.
+    /// </summary>
+    [Fact]
+    public void StartBounding_AnchorAtFarEndOfLongestWord_StillFound()
+    {
+        var board = FromRows(
+            "TORCHES",
+            "XXXXXXX",
+            "XXXXXXX",
+            "XXXXXXX",
+            "XXXXXXX",
+            "XXXXXXX",
+            "XXXXXXX");
+        var finder = Finder("torch", "torches"); // maxDepth = 7
+
+        // (0,0) → (0,6): Chebyshev distance exactly 6 = maxDepth - 1 — allowed.
+        // "torch" is anchored at its own last cell (0,4), so both words qualify.
+        var found = finder.FindWords(board, Anchors((0, 4), (0, 6)), 5);
+
+        Assert.Equal(2, found.Count);
+        Assert.Contains(found, w => w.Word == "torch");
+        Assert.Contains(found, w => w.Word == "torches");
+    }
+
+    /// <summary>
+    /// On a big board the bound actually prunes (far starts skipped before any trie
+    /// walking), yet every anchor-covering word survives — one word at each corner,
+    /// anchored in place, plus the shuffle shape (every cell an anchor).
+    /// </summary>
+    [Fact]
+    public void StartBounding_BigBoard_FarCornerWordsAllFound()
+    {
+        var rows = new string[20];
+        Array.Fill(rows, new string('X', 20));
+        var top = rows[0].ToCharArray();
+        "CRANES".CopyTo(0, top, 1, 6); // (0,1)..(0,6)
+        rows[0] = new string(top);
+        var bottom = rows[19].ToCharArray();
+        "TORCHS".CopyTo(0, bottom, 13, 6); // (19,13)..(19,18)
+        rows[19] = new string(bottom);
+
+        var board = FromRows(rows);
+        var finder = Finder("cranes", "torchs");
+
+        // One search per word with its own anchor — the swap-like shape.
+        var cranes = finder.FindWords(board, Anchors((0, 3)), 5);
+        var torchs = finder.FindWords(board, Anchors((19, 15)), 5);
+
+        var word = Assert.Single(cranes);
+        Assert.Equal("cranes", word.Word);
+        word = Assert.Single(torchs);
+        Assert.Equal("torchs", word.Word);
+
+        // And the shuffle-like shape: every cell an anchor → both, in row-major
+        // start order (the top row starts before the bottom row).
+        var both = finder.FindWords(board, AllCells(board), 5);
+        Assert.Equal(2, both.Count);
+        Assert.Equal("cranes", both[0].Word);
+        Assert.Equal("torchs", both[1].Word);
+    }
+
+    /// <summary>An anchor on the second segment (after the bend) must be picked up too.</summary>
+    [Fact]
+    public void StartBounding_AnchorAfterBend_IsFound()
+    {
+        // C-R-A right along row 0, bend down through N (1,2) — the anchor IS N.
+        var board = FromRows(
+            "CRAXX",
+            "XXNXX",
+            "XXEXX",
+            "XXXXX",
+            "XXXXX");
+        var finder = Finder("crane");
+
+        var found = finder.FindWords(board, Anchors((1, 2)), 5);
+
+        var word = Assert.Single(found);
+        Assert.Equal("crane", word.Word);
+        Assert.Equal(new[] { (0, 0), (0, 1), (0, 2), (1, 2), (2, 2) }, word.Path);
+    }
+
+    /// <summary>
+    /// The bound must compose with the Step 23/24 toggles: a straight-only,
+    /// orthogonal-only word anchored at its far end is still found — and a word that
+    /// needs a diagonal is still invisible with diagonals off, from any start.
+    /// </summary>
+    [Fact]
+    public void StartBounding_TogglesStillApplied()
+    {
+        // CRANES straight along row 0; the anchor is the last cell (0,5), exactly
+        // maxDepth-1 = 5 cells from the start (0,0) — the boundary case.
+        var board = FromRows(
+            "CRANES",
+            "XXXXXX",
+            "XXXXXX",
+            "XXXXXX",
+            "XXXXXX",
+            "XXXXXX");
+        var finder = Finder("cranes");
+
+        var straight = Assert.Single(finder.FindWords(
+            board, Anchors((0, 5)), 6, allowBentPaths: false, allowDiagonals: false));
+        Assert.Equal("cranes", straight.Word);
+
+        // A diagonal word with diagonals off stays invisible even though its anchor
+        // sits right on the path (bounding may not loosen the direction rules).
+        var diagonal = FromRows(
+            "CXXXX",
+            "XRXXX",
+            "XXAXX",
+            "XXXNX",
+            "XXXXE");
+        Assert.Empty(finder.FindWords(diagonal, Anchors((0, 0), (4, 4)), 5, allowDiagonals: false));
+    }
+
+    private static (int Row, int Col)[] AllCells(Board board)
+    {
+        var cells = new List<(int Row, int Col)>(board.Size * board.Size);
+        for (var row = 0; row < board.Size; row++)
+        {
+            for (var col = 0; col < board.Size; col++)
+                cells.Add((row, col));
+        }
+
+        return cells.ToArray();
+    }
+
     // ---- pruning & board edges ----------------------------------------------
 
     [Fact]

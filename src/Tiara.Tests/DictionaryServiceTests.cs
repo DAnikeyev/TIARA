@@ -1,3 +1,4 @@
+using System.Text;
 using Tiara.Core;
 
 namespace Tiara.Tests;
@@ -51,6 +52,35 @@ public class DictionaryServiceTests : IDisposable
     {
         var path = Path.Combine(_dir.Path, "nope.txt");
         Assert.Throws<FileNotFoundException>(() => new DictionaryService(path));
+    }
+
+    /// <summary>
+    /// Step 21 hardening: a UTF-8 BOM in front of the first word must be eaten by
+    /// the reader, not glued onto the first line (which would silently drop that word).
+    /// </summary>
+    [Fact]
+    public void Load_Utf8BomPrefix_FirstWordLoadsCleanly()
+    {
+        var path = Path.Combine(_dir.Path, "bom.txt");
+        File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("crane\r\nlaser\n")]);
+
+        var service = new DictionaryService(path);
+
+        Assert.Equal(2, service.Count);
+        Assert.Equal("crane", service.Words.First());
+    }
+
+    /// <summary>Classic-Mac line endings (lone CR) must not merge two words into one junk line.</summary>
+    [Fact]
+    public void Load_LoneCarriageReturns_SplitLikeLineBreaks()
+    {
+        var path = Path.Combine(_dir.Path, "cr.txt");
+        File.WriteAllText(path, "crane\rlaser\r");
+
+        var service = new DictionaryService(path);
+
+        Assert.Equal(2, service.Count);
+        Assert.Equal(new[] { "crane", "laser" }, service.Words);
     }
 
     /// <summary>

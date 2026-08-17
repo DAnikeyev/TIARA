@@ -64,6 +64,13 @@ public sealed class Board
     }
 
     /// <summary>
+    /// Unchecked cell read for hot loops that have already validated the coordinates
+    /// — the word finder checks bounds once per step itself (Step 21). Same assembly
+    /// only; out-of-range coordinates here are a caller bug, not a guard.
+    /// </summary>
+    internal Tile? CellUnchecked(int row, int col) => _cells[row, col];
+
+    /// <summary>
     /// True when the two cells may be swapped: both in bounds, both non-null, and
     /// Manhattan distance exactly 1 (orthogonally adjacent).
     /// </summary>

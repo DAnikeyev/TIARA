@@ -214,6 +214,20 @@ public class ConfigTests : IDisposable
         Assert.Null(config);
     }
 
+    [Fact]
+    public void Load_LeadingBomCharacter_IsTolerated()
+    {
+        // Double-BOM files (an editor or write appending another preamble) leave one
+        // U+FEFF character after reading — the deserializer must not choke on it.
+        var path = Path.Combine(_dir.Path, "bom.json");
+        File.WriteAllText(path, "\uFEFF{ \"boardSize\": 6, \"minWordLength\": 3 }");
+
+        var loaded = ConfigStore.Load(path);
+
+        Assert.Equal(6, loaded.BoardSize);
+        Assert.Equal(3, loaded.MinWordLength);
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

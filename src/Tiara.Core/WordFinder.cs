@@ -23,6 +23,10 @@ public sealed record FoundWord(string Word, List<(int Row, int Col)> Path);
 /// is trivial cost for N=8. Because a path uniquely determines its start cell and
 /// step directions, the DFS generates each path exactly once — the same word found
 /// via different paths yields separate results, and a duplicate word+path cannot occur.
+/// Since Step 21 a start cell that provably cannot reach any anchor within the
+/// trie's longest word is skipped before any trie walking (see <c>Search.Run</c>) —
+/// an exact bound that never drops a findable word but cuts the far-corner starts
+/// entirely on big boards.
 /// </remarks>
 public sealed class WordFinder
 {
@@ -77,14 +81,31 @@ public sealed class WordFinder
         var results = new List<FoundWord>();
 
         // Nothing findable with an empty dictionary, or when even the longest word
-        // is shorter than the minimum. (Out-of-bounds anchors are harmless: path
-        // cells are always in bounds, so such an anchor simply never matches.)
+        // is shorter than the minimum.
         if (_trie.Count == 0 || _trie.MaxDepth < minLength || anchors.Count == 0)
             return results;
 
-        var anchorSet = new HashSet<(int Row, int Col)>(anchors);
+        // The anchor predicate as a row-major boolean mask (Step 21) — one index read
+        // per visited cell instead of a hash lookup. Out-of-bounds anchors can never
+        // be covered (path cells are always in bounds), so they are dropped up front;
+        // with none left, no word can qualify.
+        var size = board.Size;
+        var mask = new bool[size * size];
+        var anchorCells = new List<(int Row, int Col)>(anchors.Count);
+        foreach (var (row, col) in anchors)
+        {
+            if (row < 0 || row >= size || col < 0 || col >= size)
+                continue;
+
+            mask[row * size + col] = true;
+            anchorCells.Add((row, col));
+        }
+
+        if (anchorCells.Count == 0)
+            return results;
+
         var directions = allowDiagonals ? AllDirections : OrthogonalDirections;
-        new Search(_trie, board, anchorSet, minLength, allowBentPaths, directions, results).Run();
+        new Search(_trie, board, mask, anchorCells, minLength, allowBentPaths, directions, results).Run();
         return results;
     }
 
@@ -93,44 +114,90 @@ public sealed class WordFinder
     {
         private readonly Trie _trie;
         private readonly Board _board;
-        private readonly HashSet<(int Row, int Col)> _anchors;
+        private readonly bool[] _anchors;
+        private readonly List<(int Row, int Col)> _anchorCells;
         private readonly int _minLength;
         private readonly int _maxLength;
         private readonly bool _allowBent;
         private readonly int[] _directions;
         private readonly List<FoundWord> _results;
         private readonly List<(int Row, int Col)> _path = new();
+        private readonly int _size;
         private int _anchorHits;
 
         public Search(
-            Trie trie, Board board, HashSet<(int Row, int Col)> anchors, int minLength,
+            Trie trie, Board board, bool[] anchors, List<(int Row, int Col)> anchorCells, int minLength,
             bool allowBent, int[] directions, List<FoundWord> results)
         {
             _trie = trie;
             _board = board;
             _anchors = anchors;
+            _anchorCells = anchorCells;
             _minLength = minLength;
             _maxLength = trie.MaxDepth;
             _allowBent = allowBent;
             _directions = directions;
+            _size = board.Size;
             _results = results;
         }
 
         public void Run()
         {
-            foreach (var (row, col, tile) in _board.Cells)
+            for (var row = 0; row < _size; row++)
             {
-                if (!_trie.TryWalk(_trie.Root, tile.Letter, out var start))
-                    continue; // no word in the dictionary starts with this letter
+                for (var col = 0; col < _size; col++)
+                {
+                    if (_board.CellUnchecked(row, col) is not { } tile)
+                        continue;
 
-                _path.Add((row, col));
-                _anchorHits = _anchors.Contains((row, col)) ? 1 : 0;
+                    // Start bounding (Step 21): a recorded word's path covers an
+                    // anchor, and each of a path's at most _maxLength steps moves at
+                    // most one cell per axis — so any anchor a word from here could
+                    // cover lies within _maxLength-1 king-moves of the start. A start
+                    // with no anchor that close can contribute nothing and is skipped
+                    // before any trie walking. At _maxLength ≥ board diameter this
+                    // never fires; on big boards it cuts the far-corner starts entirely.
+                    if (!StartCanReachAnchor(row, col))
+                        continue;
 
-                foreach (var d in _directions)
-                    Extend(row + DR[d], col + DC[d], start!, d, bent: false);
+                    if (!_trie.TryWalk(_trie.Root, tile.Letter, out var start))
+                        continue; // no word in the dictionary starts with this letter
 
-                _path.RemoveAt(_path.Count - 1);
+                    _path.Add((row, col));
+                    _anchorHits = _anchors[row * _size + col] ? 1 : 0;
+
+                    foreach (var d in _directions)
+                        Extend(row + DR[d], col + DC[d], start!, d, bent: false);
+
+                    _path.RemoveAt(_path.Count - 1);
+                }
             }
+        }
+
+        /// <summary>
+        /// True when some anchor sits within <see cref="_maxLength"/>-1 steps on both
+        /// axes of (row, col) — the exact reach of any word path started there. An
+        /// anchor on the start cell itself (the shuffle case, where every cell is an
+        /// anchor) answers instantly off the mask.
+        /// </summary>
+        private bool StartCanReachAnchor(int row, int col)
+        {
+            if (_anchors[row * _size + col])
+                return true;
+
+            var reach = _maxLength - 1;
+            foreach (var (anchorRow, anchorCol) in _anchorCells)
+            {
+                var dr = anchorRow - row;
+                if (dr > reach || dr < -reach)
+                    continue;
+
+                var dc = anchorCol - col;
+                if (dc <= reach && dc >= -reach)
+                    return true;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -141,18 +208,18 @@ public sealed class WordFinder
         /// </summary>
         private void Extend(int row, int col, TrieNode node, int dir, bool bent)
         {
-            if (row < 0 || row >= _board.Size || col < 0 || col >= _board.Size)
+            if (row < 0 || row >= _size || col < 0 || col >= _size)
                 return;
 
-            if (_board[row, col] is not { } tile)
+            if (_board.CellUnchecked(row, col) is not { } tile)
                 return;
 
-            if (!_trie.TryWalk(node, tile.Letter, out var walked) || walked is null)
+            if (!_trie.TryWalk(node, tile.Letter, out var walked))
                 return; // dead prefix — prune the entire branch below it
 
-            var next = walked;
+            var next = walked!; // TryWalk's true means the child exists
             _path.Add((row, col));
-            var anchorHere = _anchors.Contains((row, col));
+            var anchorHere = _anchors[row * _size + col];
             if (anchorHere)
                 _anchorHits++;
 

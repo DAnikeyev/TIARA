@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Step 21's benchmark harness (Stopwatch-based; no BenchmarkDotNet dependency, so
+       the repo builds with the plain .NET SDK). NOT part of Tiara.sln on purpose: the
+       main solution must keep building and testing without this tool. Build and run:
+           dotnet run -c Release -p tools/Tiara.Bench/Tiara.Bench.csproj [filter]
+       WPF is required because three benches (TileAt, RenderBoard, one animated move)
+       exercise real BoardControl visuals on an STA dispatcher thread. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Tiara.Core\Tiara.Core.csproj" />
+    <ProjectReference Include="..\..\src\Tiara.App\Tiara.App.csproj" />
+  </ItemGroup>
+
+</Project>

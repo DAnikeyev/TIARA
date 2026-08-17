@@ -1,4 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
+
+// Step 21: the committed benchmark harness (tools/Tiara.Bench) measures the internal
+// hot paths (BoardControl.TileAt) that the tests cover via the public surface.
+[assembly:InternalsVisibleTo("Tiara.Bench")]
 
 [assembly:ThemeInfo(
     ResourceDictionaryLocation.None,            //where theme specific resource dictionaries are located
