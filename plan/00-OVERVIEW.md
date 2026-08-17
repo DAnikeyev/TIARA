@@ -61,3 +61,9 @@ Same rules: one problem per step, verifiable checkpoint, one commit each.
 Note: step 16 interprets the request's "NUNit" as **NLog** (NUnit is a test framework;
 it cannot capture runtime crashes). Steps 17–18 are Core gameplay changes — engine
 docs in `docs/TECHNICAL_PLAN.md` are updated in the same commits per convention.
+
+## Phase 4 — content quality (step 19)
+
+| # | File | Deliverable | Checkpoint |
+|---|------|-------------|------------|
+| 19 | `19-DICTIONARY-UPGRADE.md` | `data/words-game.txt` (30–60k popular words, no proper names) as shipped default + migration from the legacy default | Tests green; spot checks (tiara in, ohio out); byte-identical regeneration |

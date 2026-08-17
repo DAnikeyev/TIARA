@@ -24,6 +24,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ✅ done | `1503518` |
 | 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ✅ done | `fdc48f6` |
 | 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ✅ done | `9383ee7` |
+| 19 | `19-DICTIONARY-UPGRADE.md` | Game-grade dictionary (bigger, popular, no names) | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
