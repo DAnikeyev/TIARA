@@ -14,7 +14,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 06 | `06-UI-SHELL.md` | WPF window, board rendering, static board | ✅ done | `576ec70` |
 | 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ✅ done | `a77e7dd` |
 | 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ✅ done | `bf8de69` |
-| 09 | `09-UI-MENU-HELP.md` | Menu bar (Game/Help), How-to-Play & About, status bar | ⬜ pending | — |
+| 09 | `09-UI-MENU-HELP.md` | Menu bar (Game/Help), How-to-Play & About, status bar | ✅ done | `75592d0` |
 | 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop | ⬜ pending | — |
 | 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ⬜ pending | — |
 | 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ⬜ pending | — |
@@ -82,3 +82,13 @@ Final state:
 - Launch smoke test (orchestrator): `Tiara.App.exe` ran 10 s without a startup crash, then killed cleanly.
 - `docs/TECHNICAL_PLAN.md` repo-structure sketch updated to the as-built layout (ConfigStore and dictionary types in Core, AnimationPlayer/GameSetup/AppConfigLoader in App) per the "design gap → update the plan" convention.
 - Remaining human-only items: visual pass of the step 06–08 manual GUI checklists (headless harnesses covered the logic; layout/feel needs eyes).
+
+## Phase 2 — UI / menu / visual gameplay improvements
+
+Planned in `plan/09-UI-MENU-HELP.md` … `plan/14-UI-SCORE-STATS.md` (committed `2d272f2`); same per-step conventions as Phase 1 (one independent subagent per step, checkpoint verified by the orchestrator, one commit per step).
+
+### Step 09 — menu, help & status bar (commit `75592d0`)
+- `ToolBarTray` → WPF `Menu` (Game: New Board `R` / Shuffle `S` / Settings… / Exit with a reserved Hint slot for Step 12; Help: How to Play… / About…); score/combo/words-found + cheatsheet + no-moves hint consolidated into one bottom `StatusBar`; new `HowToPlayWindow` (rules, interpolates the live MinWordLength) and `AboutWindow` (dictionary size + resolved path, .NET version); Exit cancels playback and closes.
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 93/93.
+- Subagent's headless harness (deleted after use): 35/35 assertions on a live MainWindow — menu structure/gestures, status bar content, New Board/Shuffle behavior, and the real modal dialogs opened via menu Click and closed by a pre-armed timer (modal frames pump it).
+- Notes: harness-only DispatcherSynchronizationContext install on the STA console thread; Tiara.Core untouched.
