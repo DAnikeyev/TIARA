@@ -19,7 +19,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ✅ done | `93e36d5` |
 | 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ✅ done | `c70d6ba` |
 | 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ✅ done | `f02eb9d` |
-| 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ⬜ pending | — |
+| 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ✅ done | `00a0547` |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -116,3 +116,24 @@ Planned in `plan/09-UI-MENU-HELP.md` … `plan/14-UI-SCORE-STATS.md` (committed 
 - Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 96/96.
 - Subagent's headless harness (deleted after use; AppData config backed up/restored): 29/29 stable over 6 runs — fast/slow startup loader behavior; responsiveness during an uncached words-full compose: heartbeats executed mid-compose with p95 ≈ 17 ms (sync baseline would be one ~830 ms stall; outliers are gen1 GC pauses); double-invoke applies exactly one composition; failed apply keeps the game alive.
 - Notes: loader delay 200 ms (measured 10k compose ≈ 40–50 ms); old game left live-but-locked during compose (no Cancel) — in-flight animations finish under the lock.
+
+### Step 14 — high score & round stats (commit `00a0547`) — phase 2 complete
+- `ScoreStore` persists `{highScore, bestCombo, longestWord}` to `%AppData%/Tiara/highscore.json` (missing/corrupt → defaults, never throws); status-bar `Best: N` + one-time "NEW BEST!" banner on record moves (one disk write per finished move); Game → Reset High Score… with confirm; round stats row (words/moves/best combo/longest word) resets per round while Best survives; dead boards show a round-over summary banner (cleared by any wholesale re-render).
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 96/96.
+- Subagent's headless harness (deleted after use; AppData backed up/restored): 117/117 — ScoreStore round-trip/corrupt/missing/reset; scripted seeded session (2 swaps + combo + fail + shuffle, score 265, 18 words, ×4 combo, longest "santa") replayed with pre-seeded and empty bests verifying write-once-per-record, banner-once, stats accumulate/reset with Best surviving, Reset High Score, dead-board banner lifecycle.
+- Notes: banners tracked separately from move popups (survive playback sweeps, swept by RenderBoard); auto-fade 5 s round-over / 1.6 s new-best.
+
+## Phase 2 completion summary (2026-08-17)
+
+All six Phase-2 steps (09–14, planned in `2d272f2`) implemented — each by an independent,
+consecutively-run subagent; each checkpoint (build + tests + a temporary headless UI harness,
+deleted after use) independently re-verified by the orchestrator before the next step; one
+commit per step plus a progress-log commit each.
+
+Final state:
+- `dotnet build Tiara.sln` → 0 warnings, 0 errors; `dotnet test` → **96/96 passed** (93 Phase-1 + 3 new `FindAnyValidSwap` tests).
+- Tiara.Core grew only `GameEngine.FindAnyValidSwap()`; everything else is Tiara.App.
+- New since Phase 1: Game/Help menu with gestures (R/S/H) + Exit + Reset High Score; How-to-Play & About dialogs; status bar (score with count-up, combo, words, moves, best, no-moves hint, composing status); dark theme with checkerboard board, framed tiles with shadow/hover/pop/glow; word+score popups, combo banners, new-best and round-over banners; swap-target affordances; Hint (H) pulsing a valid swap; off-thread dictionary compose at startup/settings (delayed splash, dispatcher never blocks — words-full ≈ 850 ms off-thread); persistent high score + round stats.
+- Launch smoke test (orchestrator): `Tiara.App.exe` ran 12 s without a startup crash, killed cleanly.
+- Cumulative headless verification across steps 09–14: 35 + 39 + 43 + 35 + 29 + 117 = **298 assertions**, all passing, against the real controls/windows on dispatcher STA threads.
+- Remaining human-only items: visual/feel pass of the Phase-2 GUI checklists (menu readability, theme taste, popup rhythm, splash behavior on a slow disk).
