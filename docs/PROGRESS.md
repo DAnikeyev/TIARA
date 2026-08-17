@@ -25,7 +25,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ✅ done | `fdc48f6` |
 | 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ✅ done | `9383ee7` |
 | 19 | `19-DICTIONARY-UPGRADE.md` | Game-grade dictionary (bigger, popular, no names) | ✅ done | `dce49ac` |
-| 20 | `20-MOBILE-ANDROID.md` | Android app (Tiara.Core shared) + Windows install instructions | ⬜ pending | — |
+| 20 | `20-MOBILE-ANDROID.md` | Android app (Tiara.Core shared) + Windows install instructions | ✅ done | `27d29d5` |
 | 21 | `21-STABILITY-PERF.md` | Scenario hardening, crash fixes, profiled perf wins | ⬜ pending | — |
 | 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ⬜ pending | — |
 
@@ -196,3 +196,13 @@ Final state:
 - **Real-world migration proof (orchestrator's launch smoke test)**: the user's own `%AppData%\Tiara\config.json` still says `"wordListPath": "data/words-10k.txt"`, and the running app composed **31,139 words from words-game.txt** — the migration works on real data.
 - Subagent's headless harness (deleted; %AppData% moved aside/restored): fresh start, legacy-pinned migration, words-full respected, settings switch to 10k (which does contain "ohio" — the legacy file itself, proving the difference), startup compose 1.3 s / cached first move 21 ms.
 - Notes: a phantom CRLF-only modification of words-10k.txt left by the subagent's regeneration experiment was restored by the orchestrator (content identical, tree clean).
+
+## Phase 5 — mobile, stability & design
+
+Planned in `plan/20-MOBILE-ANDROID.md` … `plan/22-GAME-DESIGN-RESEARCH.md` (committed `0a2e4cf`); same per-step conventions.
+
+### Step 20 — android frontend (commit `27d29d5`)
+- New `src/Tiara.Mobile`: MAUI app, single TFM net8.0-android, pure-C# UI (no XAML), references Tiara.Core only (own `Tiara.Mobile.sln`; main solution untouched). First-run asset bootstrap copies the bundled dictionaries + default config into app data, then reuses Core unchanged (`ConfigStore`/`DictionaryService`/`GameEngine` incl. mutation & combo cap); thin mobile-side composition/score/ui-state stores. UI mirrors the WPF app: tap select / tap-adjacent / swipe swaps, skip-on-tap, full event playback (slides, glow+fade, falls, drop-ins, mutation flourish, popups/banners), New/Shuffle/Hint/Settings, score count-up, combo/moves/best, no-moves + round-over hints, last-combo list, settings page validated via `GameConfig.Validate()`.
+- Toolchain (this machine): Android SDK found at `C:\Program Files (x86)\Android\android-sdk` (VS bundle, read-only suffices); JDK 11 sufficed; installed `maui-android` workload (8.0.3 band, user-scope, ~1 GB — the .NET 10 CLI cannot build net8.0-android; project pins SDK 8.0.314 via its own global.json with a fail-fast guard).
+- Checkpoint verified by orchestrator: `dotnet build src/Tiara.Mobile -c Release` → signed APK (54,408,472 bytes, all 4 ABIs; arm64-only halves it); `dotnet build Tiara.sln` green; `dotnet test` → 110/110; README "Play on Android from Windows" present (fresh-vs-this-machine prerequisites split, both install paths, checklist); TECHNICAL_PLAN sketch updated.
+- Notes: no emulator/device here — runtime verification is the README phone checklist (compile/packaging/assets verified). Mobile ui-state persists the round summary (no window bounds on a phone).
