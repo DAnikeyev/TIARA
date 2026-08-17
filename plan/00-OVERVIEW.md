@@ -67,3 +67,11 @@ docs in `docs/TECHNICAL_PLAN.md` are updated in the same commits per convention.
 | # | File | Deliverable | Checkpoint |
 |---|------|-------------|------------|
 | 19 | `19-DICTIONARY-UPGRADE.md` | `data/words-game.txt` (30–60k popular words, no proper names) as shipped default + migration from the legacy default | Tests green; spot checks (tiara in, ohio out); byte-identical regeneration |
+
+## Phase 5 — mobile, stability & design (steps 20–22)
+
+| # | File | Deliverable | Checkpoint |
+|---|------|-------------|------------|
+| 20 | `20-MOBILE-ANDROID.md` | MAUI android app (Tiara.Core shared) + Windows build/install instructions | Signed APK builds; tests green; README section |
+| 21 | `21-STABILITY-PERF.md` | Scenario matrix → zero unfixed crashes; profiled bottlenecks fixed | Tests green (regressions added); before/after numbers |
+| 22 | `22-GAME-DESIGN-RESEARCH.md` | `docs/GAME_DESIGN_SUGGESTIONS.md` (list-only, measured parameters, cited sources) | File committed; no code changes |

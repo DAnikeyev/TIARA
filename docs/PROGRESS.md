@@ -25,6 +25,9 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ✅ done | `fdc48f6` |
 | 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ✅ done | `9383ee7` |
 | 19 | `19-DICTIONARY-UPGRADE.md` | Game-grade dictionary (bigger, popular, no names) | ✅ done | `dce49ac` |
+| 20 | `20-MOBILE-ANDROID.md` | Android app (Tiara.Core shared) + Windows install instructions | ⬜ pending | — |
+| 21 | `21-STABILITY-PERF.md` | Scenario hardening, crash fixes, profiled perf wins | ⬜ pending | — |
+| 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
