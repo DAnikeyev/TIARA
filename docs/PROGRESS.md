@@ -28,6 +28,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 20 | `20-MOBILE-ANDROID.md` | Android app (Tiara.Core shared) + Windows install instructions | ✅ done | `27d29d5` |
 | 21 | `21-STABILITY-PERF.md` | Scenario hardening, crash fixes, profiled perf wins | ⬜ pending | — |
 | 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ⬜ pending | — |
+| 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off, bent vs straight paths | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 

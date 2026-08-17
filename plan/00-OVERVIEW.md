@@ -75,3 +75,8 @@ docs in `docs/TECHNICAL_PLAN.md` are updated in the same commits per convention.
 | 20 | `20-MOBILE-ANDROID.md` | MAUI android app (Tiara.Core shared) + Windows build/install instructions | Signed APK builds; tests green; README section |
 | 21 | `21-STABILITY-PERF.md` | Scenario matrix → zero unfixed crashes; profiled bottlenecks fixed | Tests green (regressions added); before/after numbers |
 | 22 | `22-GAME-DESIGN-RESEARCH.md` | `docs/GAME_DESIGN_SUGGESTIONS.md` (list-only, measured parameters, cited sources) | File committed; no code changes |
+| 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off (single-wave semantics), bent vs straight paths | Tests green (+≥6); both platforms' Settings; mobile builds |
+
+Execution order note: step 23 was executed BEFORE 21–22 at the user's request
+("do not continue with task 21 and so on yet"); 21 (stability/perf) and 22 (design
+research) remain pending. Step 21's interrupted WIP is preserved in git stash.
