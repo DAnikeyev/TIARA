@@ -15,7 +15,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 07 | `07-ANIMATIONS.md` | Swap, revert, remove, fall, spawn animations | ✅ done | `a77e7dd` |
 | 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ✅ done | `bf8de69` |
 | 09 | `09-UI-MENU-HELP.md` | Menu bar (Game/Help), How-to-Play & About, status bar | ✅ done | `75592d0` |
-| 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop | ⬜ pending | — |
+| 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop | ✅ done | `21360db` |
 | 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ⬜ pending | — |
 | 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ⬜ pending | — |
 | 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ⬜ pending | — |
@@ -92,3 +92,9 @@ Planned in `plan/09-UI-MENU-HELP.md` … `plan/14-UI-SCORE-STATS.md` (committed 
 - Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 93/93.
 - Subagent's headless harness (deleted after use): 35/35 assertions on a live MainWindow — menu structure/gestures, status bar content, New Board/Shuffle behavior, and the real modal dialogs opened via menu Click and closed by a pre-armed timer (modal frames pump it).
 - Notes: harness-only DispatcherSynchronizationContext install on the STA console thread; Tiara.Core untouched.
+
+### Step 10 — board & tile theme (commit `21360db`)
+- Dark theme across MainWindow (window bg, dark Menu/StatusBar/GroupBox templates); board gets an N² checkerboard backdrop behind tiles (rendered before tile views, pure CellSize math) inside a rounded frame; tiles get a shared cheap drop shadow, hover state (selection wins), one-shot selection pop on a dedicated third scale transform, vowel/consonant letter colors, CellSize-scaled font; words panel shows wave badge (gold for combos) + monospace word + per-word score; `SyncTileLetters` plays a 120 ms letter flourish (fire-and-forget, cleanup-safe).
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 93/93.
+- Subagent's headless harness (deleted after use): 39/39 assertions — backdrop/tile ordering & parity, hover/selection interplay with `TileAt` mapping intact, pop + flourish complete with zero orphaned animations (incl. FastForward mid-pop), WordEntry scoring, themed layout.
+- Notes: `PendingAnimation` generalized to `AnimationTimeline` (keyframe support); wave badge now 1-based ("W1" = first wave) so it doesn't read as a bug; theme scoped to MainWindow only (dialogs keep system chrome, per plan scope).
