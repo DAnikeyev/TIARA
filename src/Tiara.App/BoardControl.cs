@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using Tiara.Core;
 
 namespace Tiara.App;
@@ -24,6 +25,12 @@ namespace Tiara.App;
 /// </remarks>
 public sealed class BoardControl : Canvas
 {
+    /// <summary>Checkerboard shade on even (row + col) cells.</summary>
+    private static readonly Brush BackdropEven = Frozen(new SolidColorBrush(Color.FromRgb(0x26, 0x2C, 0x37)));
+
+    /// <summary>Checkerboard shade on odd (row + col) cells — one subtle step lighter.</summary>
+    private static readonly Brush BackdropOdd = Frozen(new SolidColorBrush(Color.FromRgb(0x2A, 0x31, 0x40)));
+
     private readonly Dictionary<int, TileView> _tilesById = new();
     private Board? _board;
     private TilePos? _selected;
@@ -40,7 +47,7 @@ public sealed class BoardControl : Canvas
 
     public BoardControl()
     {
-        var background = new SolidColorBrush(Color.FromRgb(0x2E, 0x34, 0x40));
+        var background = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27));
         background.Freeze();
         Background = background; // also makes the whole surface hit-testable, gaps included
         ClipToBounds = true;
@@ -48,11 +55,12 @@ public sealed class BoardControl : Canvas
     }
 
     /// <summary>
-    /// Full re-render: one <see cref="TileView"/> per non-empty cell at its cell
-    /// position (translate transform — canvas offsets stay 0), a fresh (empty)
-    /// selection, and the canvas sized to the board. Only called when the board is
-    /// replaced wholesale (start, restart, shuffle, settings change) — never after a
-    /// move, which the animation player plays through instead.
+    /// Full re-render: the checkerboard backdrop (one full-cell rectangle per cell,
+    /// added first so every tile renders on top), then one <see cref="TileView"/> per
+    /// non-empty cell at its cell position (translate transform — canvas offsets stay
+    /// 0), a fresh (empty) selection, and the canvas sized to the board. Only called
+    /// when the board is replaced wholesale (start, restart, shuffle, settings change)
+    /// — never after a move, which the animation player plays through instead.
     /// </summary>
     public void RenderBoard(Board board)
     {
@@ -67,6 +75,8 @@ public sealed class BoardControl : Canvas
 
         Width = Height = board.Size * TileView.CellSize;
 
+        RenderBackdrop(board);
+
         foreach (var (row, col, tile) in board.Cells)
         {
             var view = new TileView(tile.Id, tile.Letter);
@@ -78,6 +88,32 @@ public sealed class BoardControl : Canvas
         }
     }
 
+    /// <summary>
+    /// The board backdrop: a checkerboard of static full-cell rectangles behind the
+    /// tiles, alternating two subtle shades so the grid reads through the tile gaps.
+    /// Pure <see cref="TileView.CellSize"/> math with plain canvas offsets (the cells
+    /// never move); frozen brushes keep even a 20×20 board (400 cells) allocation-free
+    /// per render beyond the rectangles themselves.
+    /// </summary>
+    private void RenderBackdrop(Board board)
+    {
+        for (var row = 0; row < board.Size; row++)
+        {
+            for (var col = 0; col < board.Size; col++)
+            {
+                var cell = new Rectangle
+                {
+                    Width = TileView.CellSize,
+                    Height = TileView.CellSize,
+                    Fill = (row + col) % 2 == 0 ? BackdropEven : BackdropOdd,
+                };
+                SetLeft(cell, col * TileView.CellSize);
+                SetTop(cell, row * TileView.CellSize);
+                Children.Add(cell);
+            }
+        }
+    }
+
     /// <summary>Clears the selection highlight (after moves, restarts, shuffles).</summary>
     public void ClearSelection() => SetSelection(null);
 
@@ -86,7 +122,9 @@ public sealed class BoardControl : Canvas
     /// (ids and positions survive, letters are re-dealt). The shuffle's event log
     /// carries no letter information, so the window calls this between
     /// <see cref="GameEngine.Shuffle"/> and playing the log: live views show their
-    /// possibly-new letters, then the auto-clear cascade animates on top.
+    /// possibly-new letters, then the auto-clear cascade animates on top. Since
+    /// Step 10 each change plays a quick letter flourish — fire and forget, and
+    /// FastForward-safe like every tile animation.
     /// </summary>
     public void SyncTileLetters(Board board)
     {
@@ -96,7 +134,7 @@ public sealed class BoardControl : Canvas
         foreach (var view in _tilesById.Values)
         {
             if (lettersById.TryGetValue(view.TileId, out var letter) && letter != view.Letter)
-                view.SetLetter(letter);
+                _ = view.SetLetterWithFlourish(letter); // fire and forget; the cascade plays on top of it
         }
     }
 
@@ -237,6 +275,12 @@ public sealed class BoardControl : Canvas
 
     private static bool IsAdjacent(TilePos a, TilePos b) =>
         Math.Abs(a.Row - b.Row) + Math.Abs(a.Col - b.Col) == 1;
+
+    private static Brush Frozen(Brush brush)
+    {
+        brush.Freeze();
+        return brush;
+    }
 }
 
 /// <summary>Payload of <see cref="BoardControl.SwapRequested"/>: the two cells to swap.</summary>

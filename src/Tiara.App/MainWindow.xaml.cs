@@ -264,6 +264,18 @@ public partial class MainWindow : Window
 /// <summary>One row of the words-found list: the word plus the wave that removed it.</summary>
 public sealed record WordEntry(string Word, int Wave)
 {
-    /// <summary>Display text, e.g. "W1  LASER" (wave indices are 0-based in the events).</summary>
-    public string Display => $"W{Wave}  {Word.ToUpperInvariant()}";
+    /// <summary>The score contribution: word length × (wave+1) — the combo multiplier of its wave.</summary>
+    public int Score => Word.Length * (Wave + 1);
+
+    /// <summary>True for combo waves (0-based wave index ≥ 1) — those get the golden badge.</summary>
+    public bool IsCombo => Wave >= 1;
+
+    /// <summary>Wave badge text, 1-based for display ("W2" = the second wave, the first combo wave).</summary>
+    public string Badge => $"W{Wave + 1}";
+
+    /// <summary>The word for the monospace column, upper-case.</summary>
+    public string WordText => Word.ToUpperInvariant();
+
+    /// <summary>The score-contribution column, e.g. "+12".</summary>
+    public string ScoreText => $"+{Score}";
 }

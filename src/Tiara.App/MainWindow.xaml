@@ -6,9 +6,121 @@
         xmlns:local="clr-namespace:Tiara.App"
         mc:Ignorable="d"
         Title="TIARA"
+        Background="#1B1F27"
+        Foreground="#C9D1D9"
         SizeToContent="WidthAndHeight"
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen">
+    <!-- Step 10: the dark theme lives here, scoped to this window (the dialogs keep
+         their default chrome until a later polish step). The system title bar is
+         untouched beyond the window Background. -->
+    <Window.Resources>
+        <Style TargetType="Menu">
+            <Setter Property="Background" Value="#1B1F27" />
+            <Setter Property="Foreground" Value="#C9D1D9" />
+        </Style>
+        <!-- Top-level menu rows: a flat strip item that opens the dark dropdown. -->
+        <ControlTemplate x:Key="TopMenuItemTemplate" TargetType="MenuItem">
+            <Grid>
+                <Border x:Name="ItemBackground" Background="Transparent" CornerRadius="4"
+                        Padding="10,5" Margin="2,3">
+                    <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                                      VerticalAlignment="Center" />
+                </Border>
+                <Popup IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                       Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                    <Border Background="#242A35" BorderBrush="#3A4252" BorderThickness="1"
+                            CornerRadius="6" Padding="4" Margin="10,0,10,10">
+                        <ItemsPresenter Grid.IsSharedSizeScope="True"
+                                        KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter TargetName="ItemBackground" Property="Background" Value="#2C3547" />
+                </Trigger>
+                <Trigger Property="IsSubmenuOpen" Value="True">
+                    <Setter TargetName="ItemBackground" Property="Background" Value="#2C3547" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="#5A6270" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <!-- Dropdown entries: header on the left, the input gesture hint on the right. -->
+        <ControlTemplate x:Key="SubMenuItemTemplate" TargetType="MenuItem">
+            <Border x:Name="ItemBackground" Background="Transparent" CornerRadius="4"
+                    Padding="12,6" Margin="2,1">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}"
+                               FontSize="11" Foreground="#768390" VerticalAlignment="Center"
+                               Margin="20,0,2,0" />
+                    <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"
+                                      VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter TargetName="ItemBackground" Property="Background" Value="#2C3547" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="#5A6270" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#C9D1D9" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template" Value="{StaticResource SubMenuItemTemplate}" />
+            <Style.Triggers>
+                <Trigger Property="Role" Value="TopLevelHeader">
+                    <Setter Property="Template" Value="{StaticResource TopMenuItemTemplate}" />
+                </Trigger>
+                <Trigger Property="Role" Value="TopLevelItem">
+                    <Setter Property="Template" Value="{StaticResource TopMenuItemTemplate}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style TargetType="Separator">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Margin" Value="8,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="#3A4252" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="StatusBar">
+            <Setter Property="Background" Value="#161A21" />
+            <Setter Property="Foreground" Value="#C9D1D9" />
+            <Setter Property="BorderBrush" Value="#2C333F" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="6,3" />
+        </Style>
+        <!-- Dark chrome for the words panel: one rounded card with a muted header. -->
+        <Style TargetType="GroupBox">
+            <Setter Property="Foreground" Value="#C9D1D9" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="GroupBox">
+                        <Border Background="#20262F" BorderBrush="#2C333F" BorderThickness="1"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{TemplateBinding Header}"
+                                           Foreground="#8B949E" FontSize="12" FontWeight="SemiBold"
+                                           Margin="2,0,0,8" />
+                                <ContentPresenter />
+                            </DockPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <DockPanel>
         <Menu DockPanel.Dock="Top">
             <MenuItem Header="Game">
@@ -55,22 +167,54 @@
                 </StackPanel>
             </StatusBarItem>
         </StatusBar>
-        <Grid Margin="8,4,8,8">
+        <Grid Margin="10,6,10,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <!-- Hosts the board; BoardControl sizes itself to boardSize * CellSize on render,
-                 and the window wraps that via SizeToContent. -->
-            <Border Grid.Column="0" Background="#22272F" CornerRadius="4" Padding="4">
+                 and the window wraps that via SizeToContent. This border is the board's
+                 rounded frame (Step 10): dark tray, one subtle edge, generous padding. -->
+            <Border Grid.Column="0" Background="#161B22" BorderBrush="#313947"
+                    BorderThickness="1" CornerRadius="10" Padding="10">
                 <local:BoardControl x:Name="Board" />
             </Border>
-            <GroupBox Grid.Column="1" Header="Words found" Margin="12,0,0,0" Width="170">
+            <GroupBox Grid.Column="1" Header="Words found" Margin="12,0,0,0" Width="190">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <ItemsControl x:Name="WordsList" Margin="2">
+                    <!-- One entry per found word: wave badge | word (monospace) | score
+                         contribution. The badge turns gold for combo waves (wave ≥ 1);
+                         shared size groups keep the columns aligned across rows. -->
+                    <ItemsControl x:Name="WordsList" Margin="2" Grid.IsSharedSizeScope="True">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Display}" Margin="0,1" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="WordBadge" />
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="WordText" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="Badge" Grid.Column="0" CornerRadius="3"
+                                            Padding="5,1" Margin="0,1,8,1" Background="#2C3547"
+                                            VerticalAlignment="Center">
+                                        <TextBlock x:Name="BadgeText" Text="{Binding Badge}"
+                                                   FontFamily="Consolas" FontSize="10"
+                                                   FontWeight="SemiBold" Foreground="#8B949E" />
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="{Binding WordText}"
+                                               FontFamily="Consolas" FontSize="13"
+                                               Foreground="#E6EDF3" Margin="0,2" />
+                                    <TextBlock Grid.Column="2" Text="{Binding ScoreText}"
+                                               FontFamily="Consolas" FontSize="12"
+                                               Foreground="#7EE787" Margin="8,2,2,2"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsCombo}" Value="True">
+                                        <Setter TargetName="Badge" Property="Background" Value="#8A6D1A" />
+                                        <Setter TargetName="BadgeText" Property="Foreground" Value="#FFD966" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
