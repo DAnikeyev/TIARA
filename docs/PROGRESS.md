@@ -16,7 +16,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 08 | `08-SETTINGS-POLISH.md` | Settings window, config persistence, polish | ✅ done | `bf8de69` |
 | 09 | `09-UI-MENU-HELP.md` | Menu bar (Game/Help), How-to-Play & About, status bar | ✅ done | `75592d0` |
 | 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop | ✅ done | `21360db` |
-| 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ⬜ pending | — |
+| 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ✅ done | `93e36d5` |
 | 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ⬜ pending | — |
 | 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ⬜ pending | — |
 | 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ⬜ pending | — |
@@ -98,3 +98,9 @@ Planned in `plan/09-UI-MENU-HELP.md` … `plan/14-UI-SCORE-STATS.md` (committed 
 - Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 93/93.
 - Subagent's headless harness (deleted after use): 39/39 assertions — backdrop/tile ordering & parity, hover/selection interplay with `TileAt` mapping intact, pop + flourish complete with zero orphaned animations (incl. FastForward mid-pop), WordEntry scoring, themed layout.
 - Notes: `PendingAnimation` generalized to `AnimationTimeline` (keyframe support); wave badge now 1-based ("W1" = first wave) so it doesn't read as a bug; theme scoped to MainWindow only (dialogs keep system chrome, per plan scope).
+
+### Step 11 — word feedback & popups (commit `93e36d5`)
+- `TileView.Glow` (~140 ms amber flash on a dedicated glow transform, before the removal fade-out); new `PopupLabel` element (`LASER +10` at the word's removed-tiles centroid, 700 ms rise+fade; `COMBO ×N` banner on waves ≥ 1) managed by BoardControl (track/remove/clear; `RenderBoard` sweeps them; skip/cancel → removed instantly; zero popups survive playback); score count-up in the status bar (~400 ms, generation-counter cancellation, MoveFinished value authoritative). `PendingAnimation` extracted to a shared internal class used by tiles and popups.
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 93/93 (zero Core changes — points derived as Word.Length × (wave+1)).
+- Subagent's headless harness (deleted after use): 43/43 — real single-wave and 4-wave-combo moves show popups with exact texts during playback and leave none after; skip/cancel/render sweep clean; failed swaps produce no glow/popups; count-up passes intermediates, settles at engine score, superseded runs never show stale values.
+- Notes: harness lesson — WPF animation clocks need a rendered (off-screen shown) window to tick; documented in the harness header before deletion.
