@@ -10,32 +10,52 @@
         ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen">
     <DockPanel>
-        <ToolBarTray DockPanel.Dock="Top" IsLocked="True">
-            <ToolBar Band="1" BandIndex="1">
-                <Button Content="Restart" Click="OnRestartClick" />
-                <Button Content="Shuffle" Click="OnShuffleClick" />
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="Game">
+                <MenuItem Header="New Board" InputGestureText="R" Click="OnRestartClick" />
+                <MenuItem Header="Shuffle" InputGestureText="S" Click="OnShuffleClick" />
                 <Separator />
-                <Button Content="Settings" Click="OnSettingsClick" />
+                <!-- Step 12 adds Hint between Shuffle and Settings here. -->
+                <MenuItem Header="Settings…" Click="OnSettingsClick" />
                 <Separator />
-                <TextBlock Text="Score:" VerticalAlignment="Center" Margin="4,0,4,0" />
-                <TextBlock x:Name="ScoreText" Text="0" VerticalAlignment="Center"
-                           FontWeight="Bold" MinWidth="48" />
-                <TextBlock Text="Combo:" VerticalAlignment="Center" Margin="12,0,4,0" />
-                <TextBlock x:Name="ComboText" Text="—" VerticalAlignment="Center"
-                           FontWeight="Bold" MinWidth="32" />
-            </ToolBar>
-        </ToolBarTray>
-        <!-- Footer: keyboard cheatsheet (left) and the dead-board hint (right, hidden
-             while a valid swap exists). -->
-        <DockPanel DockPanel.Dock="Bottom" Margin="8,2,8,6">
-            <TextBlock Text="R — Restart    S — Shuffle    click a playing move to skip it"
-                       Foreground="#8B949E" FontSize="11" VerticalAlignment="Center" />
-            <TextBlock x:Name="NoMovesHint" Text="No moves — press Shuffle"
-                       Foreground="#E3B341" FontWeight="SemiBold" FontSize="11"
-                       HorizontalAlignment="Right" VerticalAlignment="Center"
-                       Visibility="Collapsed" />
-        </DockPanel>
-        <Grid Margin="8">
+                <MenuItem Header="Exit" Click="OnExitClick" />
+            </MenuItem>
+            <MenuItem Header="Help">
+                <MenuItem Header="How to Play…" Click="OnHowToPlayClick" />
+                <MenuItem Header="About…" Click="OnAboutClick" />
+            </MenuItem>
+        </Menu>
+        <!-- Status bar (one bar total): score / combo / words found on the left,
+             the keyboard cheatsheet and the dead-board hint (hidden while a valid
+             swap exists) on the right. -->
+        <StatusBar DockPanel.Dock="Bottom">
+            <StatusBar.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <DockPanel LastChildFill="False" />
+                </ItemsPanelTemplate>
+            </StatusBar.ItemsPanel>
+            <StatusBarItem>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Score:" />
+                    <TextBlock x:Name="ScoreText" Text="0" FontWeight="Bold" MinWidth="48" />
+                    <TextBlock Text="Combo:" Margin="12,0,0,0" />
+                    <TextBlock x:Name="ComboText" Text="—" FontWeight="Bold" MinWidth="32" />
+                    <TextBlock Text="Words:" Margin="12,0,0,0" />
+                    <TextBlock x:Name="WordsText" Text="0" FontWeight="Bold" MinWidth="24" />
+                </StackPanel>
+            </StatusBarItem>
+            <StatusBarItem DockPanel.Dock="Right">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="R — New Board    S — Shuffle    click a playing move to skip it"
+                               Foreground="#8B949E" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock x:Name="NoMovesHint" Text="No moves — press Shuffle"
+                               Foreground="#E3B341" FontWeight="SemiBold" FontSize="11"
+                               Margin="12,0,0,0" VerticalAlignment="Center"
+                               Visibility="Collapsed" />
+                </StackPanel>
+            </StatusBarItem>
+        </StatusBar>
+        <Grid Margin="8,4,8,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />

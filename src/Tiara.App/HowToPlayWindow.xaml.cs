@@ -1,0 +1,29 @@
+using System.Windows;
+
+namespace Tiara.App;
+
+/// <summary>
+/// The Help menu's rules dialog (Step 09): the game rules in plain text, with the
+/// currently configured minimum word length interpolated. Read-only — OK (or Enter,
+/// or Esc, via <c>IsDefault</c>/<c>IsCancel</c>) simply closes it.
+/// </summary>
+public partial class HowToPlayWindow : Window
+{
+    /// <summary>Opens the dialog; <paramref name="minWordLength"/> comes from the live config.</summary>
+    public HowToPlayWindow(int minWordLength)
+    {
+        InitializeComponent();
+
+        RulesText.Text =
+            "Swap two orthogonally adjacent tiles — click one, then a neighbour, or simply drag.\n\n" +
+            $"A swap that completes a dictionary word of at least {minWordLength} letters along a " +
+            "straight or one-bend path through the two swapped tiles clears those tiles and scores; " +
+            "a swap that forms no word simply slides back.\n\n" +
+            "Cleared tiles fall down and new ones drop in from above. Words that the fall completes " +
+            "clear as well — every extra chain wave multiplies that wave's score (×2, ×3, …).\n\n" +
+            "Shortcuts: R deals a new board, S shuffles the letters. While a move is animating, " +
+            "a click anywhere skips to its end.";
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => DialogResult = true;
+}

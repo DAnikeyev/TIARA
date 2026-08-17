@@ -8,9 +8,11 @@ using Tiara.Core;
 namespace Tiara.App;
 
 /// <summary>
-/// The game window: toolbar (Restart / Shuffle / Settings / score / combo), the
-/// <see cref="BoardControl"/>, the list of words found so far, and a footer with the
-/// keyboard cheatsheet plus the "no moves" hint. Every player swap and every shuffle
+/// The game window: an application <see cref="System.Windows.Controls.Menu"/> (Game:
+/// New Board / Shuffle / Settings / Exit; Help: How to Play / About), the
+/// <see cref="BoardControl"/>, the list of words found so far, and a status bar
+/// (score / combo / words count on the left; the keyboard cheatsheet and the
+/// "no moves" hint on the right). Every player swap and every shuffle
 /// runs through <see cref="RunMove"/>, which holds the input lock while the move's
 /// event log plays as an animation (<see cref="AnimationPlayer.PlayAsync"/>) — words
 /// join the side list as their removal waves animate, the combo indicator ticks up
@@ -57,9 +59,64 @@ public partial class MainWindow : Window
 
     private void OnShuffleClick(object sender, RoutedEventArgs e) => ShuffleBoard();
 
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsWindow(Engine.Config) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result is not { } config)
+            return; // cancelled → discard
+
+        GameComposition composed;
+        try
+        {
+            // Compose first: a broken word-list path must not destroy the running game.
+            // Only when the whole game builds does the config get persisted and applied.
+            composed = GameSetup.Compose(config);
+            ConfigStore.Save(config, AppConfigLoader.UserConfigPath);
+        }
+        catch (Exception ex) when (ex is ConfigException or IOException)
+        {
+            ShowGameError(ex, "applying settings");
+            return;
+        }
+
+        ApplyComposition(composed); // always a fresh round — no confirmation (prototype)
+    }
+
+    private void OnHowToPlayClick(object sender, RoutedEventArgs e) =>
+        new HowToPlayWindow(Engine.Config.MinWordLength) { Owner = this }.ShowDialog();
+
+    private void OnAboutClick(object sender, RoutedEventArgs e) =>
+        new AboutWindow(_game.WordCount, DictionaryPathInUse()) { Owner = this }.ShowDialog();
+
+    /// <summary>Cancels any in-flight playback (so pending animation tasks resolve
+    /// during teardown) and closes the window, which ends the application.</summary>
+    private void OnExitClick(object sender, RoutedEventArgs e)
+    {
+        Board.Player.Cancel();
+        Close();
+    }
+
     /// <summary>
-    /// Keyboard shortcuts (documented in the footer): plain R restarts, plain S
-    /// shuffles — the same code paths as the toolbar buttons. Any modifier combination
+    /// The resolved word-list path the current dictionary was loaded from — what the
+    /// About dialog shows. The configured (possibly relative) path is the fallback
+    /// when the file has vanished since composition; nothing here can throw.
+    /// </summary>
+    private string DictionaryPathInUse()
+    {
+        try
+        {
+            return AppConfigLoader.ResolveWordListPath(Engine.Config);
+        }
+        catch (ConfigException)
+        {
+            return Engine.Config.WordListPath;
+        }
+    }
+
+    /// <summary>
+    /// Keyboard shortcuts (documented in the status bar): plain R restarts, plain S
+    /// shuffles — the same code paths as the menu items (which show the gestures as
+    /// <c>InputGestureText</c>). Any modifier combination
     /// is left alone so future bindings stay free.
     /// </summary>
     protected override void OnKeyDown(KeyEventArgs e)
@@ -116,29 +173,6 @@ public partial class MainWindow : Window
             return events;
         });
 
-    private void OnSettingsClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new SettingsWindow(Engine.Config) { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.Result is not { } config)
-            return; // cancelled → discard
-
-        GameComposition composed;
-        try
-        {
-            // Compose first: a broken word-list path must not destroy the running game.
-            // Only when the whole game builds does the config get persisted and applied.
-            composed = GameSetup.Compose(config);
-            ConfigStore.Save(config, AppConfigLoader.UserConfigPath);
-        }
-        catch (Exception ex) when (ex is ConfigException or IOException)
-        {
-            ShowGameError(ex, "applying settings");
-            return;
-        }
-
-        ApplyComposition(composed); // always a fresh round — no confirmation (prototype)
-    }
-
     /// <summary>
     /// Swaps in a newly composed game: abort any in-flight playback, adopt the engine
     /// (timings included), re-render the board wholesale (sizes may differ), reset the
@@ -157,6 +191,7 @@ public partial class MainWindow : Window
     private void ResetRoundUi()
     {
         _words.Clear();
+        WordsText.Text = _words.Count.ToString();
         Board.RenderBoard(Engine.Board);
         UpdateStatusBar(Engine.Score, comboDepth: 0);
         UpdateNoMovesHint();
@@ -186,7 +221,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnWordFormed(string word, int wave) => _words.Add(new WordEntry(word, wave));
+    private void OnWordFormed(string word, int wave)
+    {
+        _words.Add(new WordEntry(word, wave));
+        WordsText.Text = _words.Count.ToString();
+    }
 
     private void OnWaveChanged(int wave)
     {
@@ -203,7 +242,7 @@ public partial class MainWindow : Window
         UpdateNoMovesHint();
     }
 
-    /// <summary>Shows or hides the footer's "no moves" hint per <see cref="GameEngine.HasAnyValidSwap"/>.</summary>
+    /// <summary>Shows or hides the status bar's "no moves" hint per <see cref="GameEngine.HasAnyValidSwap"/>.</summary>
     private void UpdateNoMovesHint() =>
         NoMovesHint.Visibility = Engine.HasAnyValidSwap() ? Visibility.Collapsed : Visibility.Visible;
 
