@@ -28,7 +28,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 20 | `20-MOBILE-ANDROID.md` | Android app (Tiara.Core shared) + Windows install instructions | ✅ done | `27d29d5` |
 | 21 | `21-STABILITY-PERF.md` | Scenario hardening, crash fixes, profiled perf wins | ⬜ pending | — |
 | 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ⬜ pending | — |
-| 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off, bent vs straight paths | ⬜ pending | — |
+| 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off, bent vs straight paths | ✅ done | `660e7dd` |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -207,3 +207,15 @@ Planned in `plan/20-MOBILE-ANDROID.md` … `plan/22-GAME-DESIGN-RESEARCH.md` (co
 - Toolchain (this machine): Android SDK found at `C:\Program Files (x86)\Android\android-sdk` (VS bundle, read-only suffices); JDK 11 sufficed; installed `maui-android` workload (8.0.3 band, user-scope, ~1 GB — the .NET 10 CLI cannot build net8.0-android; project pins SDK 8.0.314 via its own global.json with a fail-fast guard).
 - Checkpoint verified by orchestrator: `dotnet build src/Tiara.Mobile -c Release` → signed APK (54,408,472 bytes, all 4 ABIs; arm64-only halves it); `dotnet build Tiara.sln` green; `dotnet test` → 110/110; README "Play on Android from Windows" present (fresh-vs-this-machine prerequisites split, both install paths, checklist); TECHNICAL_PLAN sketch updated.
 - Notes: no emulator/device here — runtime verification is the README phone checklist (compile/packaging/assets verified). Mobile ui-state persists the round summary (no window bounds on a phone).
+
+### Step 23 — gameplay toggles: combos & bent paths (commit `660e7dd`; executed before 21–22 per user request)
+- `GameConfig.AllowCombos` / `AllowBentPaths` (default true; `allowCombos`/`allowBentPaths` in JSON + default file). Combos off = strictly single-wave moves per the user's clarified semantics: only the swap-anchored wave runs, never a re-scan after falls/spawns; words left on the board stay dormant and clear only when a future swap's anchored search passes through their cells; Shuffle auto-clear is first-wave-only too; mutation still applies to wave 0; `MaxComboWaves` inert. Bent off = straight 8-direction lines only, threaded through every finder call site (TrySwap, Shuffle, HasAnyValidSwap, WouldCreateWord, FindAnyValidSwap — hints/dead-board detection agree with scoring).
+- Checkboxes in the WPF SettingsWindow and the MAUI SettingsPage (which also gained a Help/HowToPlay page); HowToPlay notes on both; TECHNICAL_PLAN updated.
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 116/116 (110 + 6 new incl. dormant-word-remains, dormant-clears-via-anchored-swap, shuffle-single-wave, bent-off cases); mobile Release build green. Subagent's headless harness (deleted; AppData moved aside/restored): 22/22 — checkbox persistence round trip, single-wave on a provable combo move, L-word dead with bent off.
+- Notes: one dormant-pickup test board legitimately unions a straight and a bent reading of the same word (TOLLS/TOOLS) — asserted as the union semantics. Step 21's interrupted WIP preserved in `stash@{0}` (perf experiments + Tiara.Bench), NOT applied.
+
+### Fix — unreadable user config crashed startup (post-23 verification)
+- **User-reported**: `dotnet run --project src/Tiara.App` failed. Root cause: the interrupted step-21 subagent had left `%AppData%\Tiara\config.json` zero-filled mid-scenario; `ConfigStore.Load` threw `ConfigException` on unparseable JSON and the composition root treated it as fatal (confirmed in `tiara.log`). Not a missing-migration issue — the file was empty, and empty files predate the new fields.
+- **Fix** (implemented directly by the orchestrator — focused robustness bug, faster than a step cycle): `ConfigStore.TryLoad` (non-throwing: missing/unreadable/invalid-JSON/invalid-values → false); `AppConfigLoader.LoadEffective` falls back to the shipped defaults, preserves the broken user file as `config.json.broken`, and logs an NLog warning; a broken shipped default falls back to `GameConfig.Default`; `MobileConfigLoader` hardened identically. README "Corrupt settings self-heal" note.
+- Tests: 7 new TryLoad cases (valid, missing, empty, whitespace, zero-filled, garbage, valid-JSON-failing-validation) → `dotnet test` → **123/123**.
+- Verified live by the orchestrator with the real zero-filled config: app starts (log shows the Warn + "game composed: 31,139 words … board 8x8"), `config.json.broken` created; mobile Release build green (fresh APK). `dotnet run --project src/Tiara.App` wraps the same build+exe — confirmed working.
