@@ -20,6 +20,10 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ✅ done | `c70d6ba` |
 | 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ✅ done | `f02eb9d` |
 | 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ✅ done | `00a0547` |
+| 15 | `15-UI-FIXED-WINDOW-STATE.md` | Fixed window, last-combo words, persistent ui state | ⬜ pending | — |
+| 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ⬜ pending | — |
+| 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ⬜ pending | — |
+| 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 

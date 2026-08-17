@@ -46,3 +46,18 @@ small Core feature (`FindAnyValidSwap`), everything else is Tiara.App.
 Because no automated eyes watch a GUI, every step compensates with a **temporary
 headless harness** (built outside the repo, run, then deleted) that drives the real
 controls on a Dispatcher STA thread; visual *feel* items stay on a human checklist.
+
+## Phase 3 — stability, logging & evolving boards (steps 15–18)
+
+Same rules: one problem per step, verifiable checkpoint, one commit each.
+
+| # | File | Deliverable | Checkpoint |
+|---|------|-------------|------------|
+| 15 | `15-UI-FIXED-WINDOW-STATE.md` | Fixed window size, last-combo words list, persistent ui/settings state | Build/tests green; window-stability harness |
+| 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + README troubleshooting section | Build/tests green; log-capture harness |
+| 17 | `17-ENGINE-COMBO-CAP.md` | `MaxComboWaves` (default 10) infinite-loop guard | Tests green (+≥3); pathological-board test |
+| 18 | `18-ENGINE-LETTER-MUTATION.md` | One tile per wave mutates (letter with >2 occurrences) | Tests green (+≥5); mutation-event harness |
+
+Note: step 16 interprets the request's "NUNit" as **NLog** (NUnit is a test framework;
+it cannot capture runtime crashes). Steps 17–18 are Core gameplay changes — engine
+docs in `docs/TECHNICAL_PLAN.md` are updated in the same commits per convention.
