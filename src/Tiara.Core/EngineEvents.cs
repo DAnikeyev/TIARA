@@ -77,6 +77,19 @@ public sealed record TilesSpawned(IReadOnlyList<SpawnedTile> Tiles) : IEngineEve
 public sealed record SpawnedTile(int TileId, char Letter, int Row, int Col);
 
 /// <summary>
+/// Step 18's board aging: right after a wave's <see cref="TilesSpawned"/>, one tile
+/// whose letter occurred more than twice on the board changed to a different letter
+/// of the configured alphabet — same <see cref="TileMutated.TileId"/>, same
+/// <see cref="TileMutated.Pos"/>, exactly like a shuffle's in-place re-lettering, so
+/// the UI animates the change on the existing visual (letter flourish plus a soft
+/// flash). The mutated cell is part of the next wave's anchors: an aging board can
+/// assemble new words, feeding the (capped) cascade. Absent from a wave when no
+/// letter occurred more than twice, or when the alphabet offers no different letter
+/// (a single-letter alphabet never mutates) — the move itself never fails over it.
+/// </summary>
+public sealed record TileMutated(int TileId, char OldLetter, char NewLetter, TilePos Pos) : IEngineEvent;
+
+/// <summary>
 /// Always the last event of a move (swap or shuffle): the move's summary. The UI
 /// stops animating and updates its score display from <see cref="MoveResult.Score"/>
 /// (the engine's cumulative score after the move).

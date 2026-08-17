@@ -33,8 +33,8 @@ A match-3 / word hybrid: an N×N grid of letters. Swap two adjacent (orthogonal)
 │  │  ├─ IRandom.cs               # injectable RNG (deterministic seeds)
 │  │  ├─ BoardGenerator.cs        # weighted-letter board generation + shuffle
 │  │  ├─ WordFinder.cs            # 1/2-segment path search using the trie
-│  │  ├─ GameEngine.cs            # orchestrates swap → find → remove → fall → combo loop; emits event log
-│  │  └─ EngineEvents.cs          # immutable event records (TilesRemoved, TileFell, TileSpawned, SwapReverted, ComboN)
+│  │  ├─ GameEngine.cs            # orchestrates swap → find → remove → fall → age (TileMutated) → combo loop; emits event log
+│  │  └─ EngineEvents.cs          # immutable event records (SwapApplied/SwapReverted, WaveStarted, TilesRemoved/Fell/Spawned, TileMutated, MoveFinished)
 │  ├─ Tiara.App/                  # WPF UI
 │  │  ├─ MainWindow.xaml          # board canvas + toolbar (Restart, Shuffle, Settings)
 │  │  ├─ BoardControl.cs          # renders tiles, hosts the animation player
@@ -94,11 +94,15 @@ Trie pruning means dead-end prefixes cut entire branches; cost is tiny for N=8, 
 ```
 ApplySwap → FindWords(changedCells)
   if none → RevertSwap (emit SwapReverted) → done
-  else → remove, fall, spawn → FindWords(all cells that moved or spawned)
+  else → remove, fall, spawn → age (mutate one over-frequent letter; mutated cell joins anchors)
+       → FindWords(all cells that moved, spawned or mutated)
        → repeat (combo counter++) until no words or combo cap reached → done
 ```
 The loop is **capped** (Step 17): at most `maxComboWaves` combo waves (waves beyond the first) play per move — total waves ≤ `1 + maxComboWaves` (default 10, editable in Settings, [1..1000]). A pathological board (e.g. a one-letter alphabet with short dictionary words) that would cascade forever simply stops there; the final board is whatever the last completed wave produced and the event log still ends with `MoveFinished`. `ComboDepth` reported to the UI is therefore ≤ `maxComboWaves` (the combo indicator tops out at ×(maxComboWaves + 1)).
 The engine is **stateless per move**: it takes a board, returns an `EngineResult` containing the ordered event list + final board. The UI plays events sequentially as animations; the model does not wait for animations.
+
+### Letter mutation (board aging, Step 18)
+After **every** wave's spawn (initial or combo), the board ages: the engine counts letter occurrences; only letters occurring **more than twice** are candidates. One candidate letter is picked at random, then one tile carrying it; that tile keeps its id and cell but takes a **different** random letter drawn from `Config.Letters` (redraw while equal — a single-letter alphabet offers no different letter, so no mutation happens then; the move never fails because of aging). The engine emits `TileMutated(TileId, OldLetter, NewLetter, Pos)` right after `TilesSpawned`, and the mutated cell joins the next wave's anchors — an aging board can assemble words nothing else could, feeding the (still capped) cascade. All mutation draws come from the engine's `IRandom`, so a seeded game ages deterministically; the UI plays the event as a letter flourish plus a soft flash on the same tile visual.
 
 ### Dictionary
 - `words-full.txt`: full standard English list (source: SCOWL/english-words or google-10000-english; committed to repo).

@@ -6,8 +6,10 @@ namespace Tiara.Core;
 /// repeating while new words appear (combo waves) — but never endlessly: after
 /// <see cref="GameConfig.MaxComboWaves"/> combo waves (waves beyond the first)
 /// the cascade stops and the board keeps whatever the last wave produced.
-/// Each move returns its ordered event log for the UI to animate; the engine
-/// itself never waits on animations.
+/// Every wave also <em>ages</em> the board (Step 18): one tile whose letter occurs
+/// more than twice changes to a different letter (<see cref="TileMutated"/>), and
+/// its cell joins the next wave's anchors. Each move returns its ordered event log
+/// for the UI to animate; the engine itself never waits on animations.
 /// </summary>
 /// <remarks>
 /// Board-generation retry lives here, not in <see cref="BoardGenerator"/>: the
@@ -81,7 +83,8 @@ public sealed class GameEngine
     /// Plays one move. Returns the ordered event log:
     /// <see cref="SwapApplied"/>; then, when a word formed, per wave
     /// <see cref="WaveStarted"/> → <see cref="TilesRemoved"/> → <see cref="TilesFell"/> →
-    /// <see cref="TilesSpawned"/> repeated while new words appear; finally
+    /// <see cref="TilesSpawned"/> (→ <see cref="TileMutated"/> when a letter aged the
+    /// board that wave) repeated while new words appear; finally
     /// <see cref="MoveFinished"/>. When the swap forms no word the log is
     /// SwapApplied, SwapReverted, MoveFinished(success: false) and the board is
     /// exactly as before.
@@ -198,9 +201,11 @@ public sealed class GameEngine
     /// <summary>
     /// The cascade loop shared by <see cref="TrySwap"/> and <see cref="Shuffle"/>:
     /// find words through <paramref name="anchors"/>; while any are found, remove
-    /// their tiles, apply gravity, spawn into the top gaps and re-anchor at every
-    /// cell that moved or spawned this wave. Wave scoring: each wave adds the sum of
-    /// its word lengths multiplied by (1 + wave index), so combos pay double, triple…
+    /// their tiles, apply gravity, spawn into the top gaps, age the board (one
+    /// over-frequent letter's tile takes a new letter — <see cref="MutateTile"/>)
+    /// and re-anchor at every cell that moved, spawned or mutated this wave. Wave
+    /// scoring: each wave adds the sum of its word lengths multiplied by
+    /// (1 + wave index), so combos pay double, triple…
     /// The loop is capped: once <see cref="GameConfig.MaxComboWaves"/> combo waves
     /// (waves beyond the first) have played, no new wave starts — a pathological
     /// board can never cascade forever, and the final board is simply whatever the
@@ -237,9 +242,19 @@ public sealed class GameEngine
             events.Add(spawned);
 
             // Only cells that just changed can host a new word.
-            var nextAnchors = new List<(int Row, int Col)>(fell.Moves.Count + spawned.Tiles.Count);
+            var nextAnchors = new List<(int Row, int Col)>(fell.Moves.Count + spawned.Tiles.Count + 1);
             nextAnchors.AddRange(fell.Moves.Select(m => (m.ToRow, m.Col)));
             nextAnchors.AddRange(spawned.Tiles.Select(s => (s.Row, s.Col)));
+
+            // Step 18: every wave ages the board — one tile of an over-frequent
+            // letter takes a new letter, and its cell joins the next wave's anchors
+            // (the changed letter can assemble words nothing else could).
+            if (MutateTile() is { } mutation)
+            {
+                events.Add(mutation);
+                nextAnchors.Add((mutation.Pos.Row, mutation.Pos.Col));
+            }
+
             currentAnchors = nextAnchors;
 
             wave++;
@@ -329,6 +344,95 @@ public sealed class GameEngine
         }
 
         return new TilesSpawned(spawned);
+    }
+
+    /// <summary>
+    /// Redraw cap for <see cref="MutateTile"/>'s new letter: a fair source needs a
+    /// handful of draws to leave the old letter behind, while the cap plus the
+    /// deterministic fallback below keep a scripted or degenerate <see cref="IRandom"/>
+    /// (one that keeps answering with the old letter) from spinning forever.
+    /// </summary>
+    private const int MutationRedraws = 16;
+
+    /// <summary>
+    /// Step 18's board aging, run after every wave's spawn: one letter occurring
+    /// more than twice on the board is picked at random, then one of its tiles, and
+    /// that tile changes to a different random letter of
+    /// <see cref="GameConfig.Letters"/> — keeping its id and cell, exactly like a
+    /// shuffle's in-place re-lettering. Returns the event, or null when no letter
+    /// qualifies or the alphabet offers no different letter (a single-letter
+    /// alphabet never mutates) — either way the move simply continues. All draws
+    /// come from the engine's <see cref="Rng"/>, so a seeded game ages deterministically.
+    /// </summary>
+    private TileMutated? MutateTile()
+    {
+        // Letter occurrences, each letter's tiles collected in row-major order.
+        var carriersByLetter = new Dictionary<char, List<(int Row, int Col)>>();
+        foreach (var (row, col, tile) in Board.Cells)
+        {
+            if (!carriersByLetter.TryGetValue(tile.Letter, out var carriers))
+                carriersByLetter[tile.Letter] = carriers = new List<(int Row, int Col)>();
+            carriers.Add((row, col));
+        }
+
+        // Eligible letters (count > 2) in row-major first-seen order — a stable
+        // list to draw from, so the same seed always ages the same way.
+        var eligible = new List<List<(int Row, int Col)>>();
+        var seen = new HashSet<char>();
+        foreach (var (_, _, cell) in Board.Cells)
+        {
+            if (!seen.Add(cell.Letter))
+                continue;
+
+            var carriers = carriersByLetter[cell.Letter];
+            if (carriers.Count > 2)
+                eligible.Add(carriers);
+        }
+
+        if (eligible.Count == 0)
+            return null;
+
+        var chosen = eligible[Rng.Next(eligible.Count)];
+        var (mutRow, mutCol) = chosen[Rng.Next(chosen.Count)];
+        var agedTile = Board[mutRow, mutCol]!;
+        var letters = Config.Letters;
+
+        // An alphabet with no letter but the old one (a single-letter alphabet, or
+        // one holding only the tile's letter) cannot age anything — no event.
+        var hasOtherLetter = false;
+        foreach (var letter in letters)
+        {
+            if (letter != agedTile.Letter)
+            {
+                hasOtherLetter = true;
+                break;
+            }
+        }
+
+        if (!hasOtherLetter)
+            return null;
+
+        // A different random letter: redraw while equal (the alphabet is weighted),
+        // bounded, with a first-different-letter fallback that guarantees progress.
+        char newLetter = agedTile.Letter;
+        for (var attempt = 0; attempt < MutationRedraws && newLetter == agedTile.Letter; attempt++)
+            newLetter = letters[Rng.Next(letters.Length)];
+        if (newLetter == agedTile.Letter)
+        {
+            foreach (var letter in letters)
+            {
+                if (letter != agedTile.Letter)
+                {
+                    newLetter = letter;
+                    break;
+                }
+            }
+        }
+
+        // Same id in the same cell — the UI re-letters the existing visual.
+        var mutated = new Tile(agedTile.Id, newLetter);
+        Board[mutRow, mutCol] = mutated;
+        return new TileMutated(mutated.Id, agedTile.Letter, newLetter, new TilePos(mutRow, mutCol));
     }
 
     /// <summary>

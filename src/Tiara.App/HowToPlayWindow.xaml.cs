@@ -22,6 +22,8 @@ public partial class HowToPlayWindow : Window
             "Cleared tiles fall down and new ones drop in from above. Words that the fall completes " +
             "clear as well — every extra chain wave multiplies that wave's score (×2, ×3, …). " +
             "Chains are capped at 10 combo waves.\n\n" +
+            "After every wave, one tile whose letter appears more than twice on the board mutates " +
+            "to a new letter — boards keep evolving.\n\n" +
             "Shortcuts: R deals a new board, S shuffles the letters. While a move is animating, " +
             "a click anywhere skips to its end.";
     }

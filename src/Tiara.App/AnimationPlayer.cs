@@ -29,10 +29,23 @@ namespace Tiara.App;
 /// board; skip/cancel and the end of every playback sweep them
 /// (<see cref="BoardControl.ClearPopups"/>), so none ever survives a move.
 /// </remarks>
+/// <remarks>
+/// Step 18 adds the aging playback: each <see cref="TileMutated"/> re-letters its
+/// tile with the shuffle flourish (<see cref="TileView.SetLetterWithFlourish"/>)
+/// while one soft glow pulse marks which tile changed — no score, no popup, and
+/// skip/cancel-safe like every other effect (a skip snaps the flourish to its end).
+/// </remarks>
 public sealed class AnimationPlayer
 {
     /// <summary>The readability pause between waves (and between a swap and its revert), in ms.</summary>
     private const int WaveGapMs = 60;
+
+    /// <summary>
+    /// Step 18's mutation effect: the soft flash and the letter flourish run
+    /// concurrently for this long, in ms — short enough to read as one "the tile
+    /// changed" beat inside the wave gap.
+    /// </summary>
+    private const int MutationMs = 160;
 
     private readonly BoardControl _board;
 
@@ -118,6 +131,9 @@ public sealed class AnimationPlayer
                         break;
                     case TilesSpawned spawned:
                         await PlaySpawns(spawned);
+                        break;
+                    case TileMutated mutated:
+                        await PlayMutation(mutated);
                         break;
                     case MoveFinished finished:
                         MoveCompleted?.Invoke(finished.Result);
@@ -254,6 +270,25 @@ public sealed class AnimationPlayer
         }
 
         return Task.WhenAll(drops);
+    }
+
+    /// <summary>
+    /// Step 18's aging effect: the mutating tile plays one soft glow pulse (the
+    /// hint flash — the tile survives, so its resting look comes back afterwards)
+    /// while its letter goes through the shuffle flourish, both concurrently. The
+    /// event arrives right after its wave's spawns, so the beat reads as "this tile
+    /// just changed". Skip- and cancel-safe like every effect: a duration of 0
+    /// snaps the letter instantly, and a cancel never reaches the event at all.
+    /// </summary>
+    private async Task PlayMutation(TileMutated mutated)
+    {
+        var view = _board.TileById(mutated.TileId);
+        if (view is null)
+            return; // defensive: the engine log always references a live tile
+
+        await Task.WhenAll(
+            view.HintPulse(1, Effective(MutationMs)),
+            view.SetLetterWithFlourish(mutated.NewLetter, Effective(MutationMs)));
     }
 
     /// <summary>A duration that collapses to 0 once a skip was requested — remaining effects snap.</summary>

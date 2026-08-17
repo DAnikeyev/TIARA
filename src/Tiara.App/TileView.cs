@@ -259,8 +259,9 @@ public sealed class TileView : Border
         }
     }
 
-    /// <summary>Replaces the shown letter — needed after a shuffle, the one engine
-    /// operation that reassigns letters of existing tile ids without an event.
+    /// <summary>Replaces the shown letter — needed after a shuffle (which reassigns
+    /// letters in place without an event) and, through the animation player, after a
+    /// Step-18 mutation (<see cref="TileMutated"/>, which carries the letters itself).
     /// The ink follows the letter: vowels run warm, consonants stay dark.</summary>
     public void SetLetter(char letter)
     {
