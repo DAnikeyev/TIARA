@@ -18,7 +18,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 10 | `10-UI-BOARD-THEME.md` | Dark theme, board checkerboard, tile shadows/hover/pop | ✅ done | `21360db` |
 | 11 | `11-UI-WORD-FEEDBACK.md` | Removal glow, word/score popups, combo banner | ✅ done | `93e36d5` |
 | 12 | `12-UI-HINTS-SELECTION.md` | FindAnyValidSwap + Hint, swap affordance, move counter | ✅ done | `c70d6ba` |
-| 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ⬜ pending | — |
+| 13 | `13-UI-ASYNC-STARTUP.md` | Off-thread dictionary load & compose | ✅ done | `f02eb9d` |
 | 14 | `14-UI-SCORE-STATS.md` | Persistent high score, round stats, dead-board summary | ⬜ pending | — |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
@@ -110,3 +110,9 @@ Planned in `plan/09-UI-MENU-HELP.md` … `plan/14-UI-SCORE-STATS.md` (committed 
 - Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 96/96 (93 + 3 new).
 - Subagent's headless harness (deleted after use): 35/35 — real-board FindAnyValidSwap verification, affordance show/clear/restore semantics, hint pulses exactly the pair (twice → 6 pulses), board/score untouched, Moves counting across a success/fail/shuffle/restart script, dead-board flash.
 - Notes: `MainWindow.ShowHint()` public so the harness drives the real command path; read-only diagnostic hooks (`AffordanceCells`, `SelectedCell`, `GlowPulses`) follow the codebase's assertions pattern.
+
+### Step 13 — async startup & compose (commit `f02eb9d`)
+- `App.OnStartup` → `StartupAsync`: compose on `Task.Run`, delayed (200 ms) dark `LoadingWindow` so the default 10k dictionary never flashes a splash while words-full (~850 ms) does, MainWindow on the UI thread, single-observed exceptions. Settings-apply and seeded-restart share `ComposeAndApplyAsync` (lock + Game menu disabled + wait cursor + "Composing…" status; compose→persist→apply ordering preserved; `_isComposing` guard blocks double-apply; error path restores the running game before the MessageBox).
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 96/96.
+- Subagent's headless harness (deleted after use; AppData config backed up/restored): 29/29 stable over 6 runs — fast/slow startup loader behavior; responsiveness during an uncached words-full compose: heartbeats executed mid-compose with p95 ≈ 17 ms (sync baseline would be one ~830 ms stall; outliers are gen1 GC pauses); double-invoke applies exactly one composition; failed apply keeps the game alive.
+- Notes: loader delay 200 ms (measured 10k compose ≈ 40–50 ms); old game left live-but-locked during compose (no Cancel) — in-flight animations finish under the lock.
