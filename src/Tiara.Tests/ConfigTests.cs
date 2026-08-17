@@ -164,6 +164,56 @@ public class ConfigTests : IDisposable
         Assert.Equal(GameConfig.Default, ConfigStore.Load(path));
     }
 
+    [Fact]
+    public void TryLoad_ValidFile_ReturnsTrueWithConfig()
+    {
+        var path = Path.Combine(_dir.Path, "config.json");
+        ConfigStore.Save(GameConfig.Default with { BoardSize = 6 }, path);
+
+        var ok = ConfigStore.TryLoad(path, out var config);
+
+        Assert.True(ok);
+        Assert.NotNull(config);
+        Assert.Equal(6, config!.BoardSize);
+    }
+
+    [Fact]
+    public void TryLoad_MissingFile_ReturnsFalse()
+    {
+        var ok = ConfigStore.TryLoad(Path.Combine(_dir.Path, "absent.json"), out var config);
+
+        Assert.False(ok);
+        Assert.Null(config);
+    }
+
+    [Theory]
+    [InlineData("")]                                   // empty file
+    [InlineData("   \n\t")]                            // whitespace only
+    [InlineData("\0\0\0\0\0\0\0\0")]                   // zero-filled (truncated by a crash)
+    [InlineData("{ not json at all")]                  // garbage
+    public void TryLoad_UnreadableFile_ReturnsFalseWithoutThrowing(string content)
+    {
+        var path = Path.Combine(_dir.Path, "config.json");
+        File.WriteAllText(path, content);
+
+        var ok = ConfigStore.TryLoad(path, out var config);
+
+        Assert.False(ok);
+        Assert.Null(config);
+    }
+
+    [Fact]
+    public void TryLoad_ValidJsonFailingValidation_ReturnsFalse()
+    {
+        var path = Path.Combine(_dir.Path, "config.json");
+        File.WriteAllText(path, """{ "boardSize": 99 }"""); // parses, but violates Validate()
+
+        var ok = ConfigStore.TryLoad(path, out var config);
+
+        Assert.False(ok);
+        Assert.Null(config);
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

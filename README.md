@@ -44,6 +44,11 @@ When reporting a problem, please attach:
 - your settings file `%AppData%\Tiara\config.json`, if you have one,
 - the exact steps to reproduce the issue.
 
+**Corrupt settings self-heal.** If `%AppData%\Tiara\config.json` is unreadable (corrupt
+JSON, truncated by a crash, zero-filled), the game does not fail to start — it keeps the
+broken copy as `config.json.broken` (for inspection), logs a warning, and continues with
+the shipped defaults. Your next Settings save writes a fresh `config.json`.
+
 ## Play on Android from Windows
 
 `src/Tiara.Mobile` is a .NET MAUI app (single TFM `net8.0-android`, C# UI, no XAML) that

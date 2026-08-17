@@ -48,6 +48,33 @@ public static class ConfigStore
     }
 
     /// <summary>
+    /// Non-throwing variant of <see cref="Load"/> for user-supplied override files:
+    /// true plus the config when the file exists and loads/validates cleanly; false
+    /// when it is missing, unreadable, not valid JSON, or fails validation.
+    /// Composition roots use this to fall back to defaults on a corrupt user config
+    /// (e.g. truncated by a crash) instead of failing startup.
+    /// </summary>
+    public static bool TryLoad(string path, out GameConfig? config)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        config = null;
+        if (!File.Exists(path))
+            return false;
+
+        try
+        {
+            config = Load(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is ConfigException or IOException or UnauthorizedAccessException)
+        {
+            config = null;
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Writes a config file (creating parent directories as needed). Letters are
     /// upper-case normalized and the config is validated before writing, so every
     /// file produced here can be loaded back.

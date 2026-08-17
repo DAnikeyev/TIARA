@@ -1,4 +1,5 @@
 using System.IO;
+using NLog;
 using Tiara.Core;
 
 namespace Tiara.App;
@@ -11,8 +12,17 @@ namespace Tiara.App;
 /// from the repo root (<c>dotnet run</c>, cwd-relative path works) or from the built
 /// exe (path is resolved against the output directory).
 /// </summary>
+/// <remarks>
+/// Self-healing: neither layer may block startup. An unreadable file (corrupt JSON,
+/// truncated by a crash, zero-filled) falls back to the next layer — a broken user
+/// config is preserved as <c>config.json.broken</c> and logged, a broken shipped
+/// default falls back to <see cref="GameConfig.Default"/>. Strict load errors remain
+/// only where they mean something (the Settings flow validates user input).
+/// </remarks>
 public static class AppConfigLoader
 {
+    private static readonly Logger Log = LogManager.GetCurrentClassLogger();
+
     /// <summary>Directory of the per-user override file; created by the Settings window in Step 08.</summary>
     public static string UserConfigDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Tiara");
@@ -29,10 +39,9 @@ public static class AppConfigLoader
 
     /// <summary>
     /// Loads the effective configuration: the shipped defaults, replaced by the user
-    /// file when one exists. Missing files are not errors (defaults apply); files that
-    /// are invalid JSON or violate a validation rule throw <see cref="ConfigException"/>
-    /// for the caller (startup) to surface. A user file that omits members gets
-    /// <see cref="GameConfig.Default"/> values for them, which equal the shipped defaults.
+    /// file when one exists and readable. Missing files are not errors (defaults
+    /// apply). A user file that omits members gets <see cref="GameConfig.Default"/>
+    /// values for them, which equal the shipped defaults.
     /// </summary>
     /// <remarks>
     /// Step 19 migration: a config whose <see cref="GameConfig.WordListPath"/> equals
@@ -44,11 +53,47 @@ public static class AppConfigLoader
     /// </remarks>
     public static GameConfig LoadEffective()
     {
-        var config = MigrateLegacyWordList(ConfigStore.Load(DefaultConfigPath));
+        var config = ConfigStore.TryLoad(DefaultConfigPath, out var shipped)
+            ? MigrateLegacyWordList(shipped!)
+            : FallbackToDefaults(DefaultConfigPath);
+
         if (File.Exists(UserConfigPath))
-            config = MigrateLegacyWordList(ConfigStore.Load(UserConfigPath));
+        {
+            if (ConfigStore.TryLoad(UserConfigPath, out var user))
+                config = MigrateLegacyWordList(user!);
+            else
+            {
+                PreserveBrokenUserConfig();
+                Log.Warn(
+                    "User config '{0}' is unreadable — preserved as '{0}.broken', continuing with defaults.",
+                    UserConfigPath);
+            }
+        }
 
         return config;
+    }
+
+    private static GameConfig FallbackToDefaults(string path)
+    {
+        Log.Warn("Shipped config '{0}' is unreadable — using built-in defaults.", path);
+        return GameConfig.Default;
+    }
+
+    /// <summary>
+    /// Keeps the corrupt file for inspection (overwrite an older .broken) and removes it
+    /// from the config path so the next Settings save writes a fresh one. Best effort —
+    /// a locked file just logs a second warning and stays put.
+    /// </summary>
+    private static void PreserveBrokenUserConfig()
+    {
+        try
+        {
+            File.Move(UserConfigPath, UserConfigPath + ".broken", overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn(ex, "Could not preserve the broken user config as '{0}.broken'.", UserConfigPath);
+        }
     }
 
     /// <summary>
