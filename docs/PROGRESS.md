@@ -24,7 +24,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 16 | `16-LOGGING-NLOG.md` | NLog crash/error logging + troubleshooting docs | ✅ done | `1503518` |
 | 17 | `17-ENGINE-COMBO-CAP.md` | Combo cap (10 max) infinite-loop guard | ✅ done | `fdc48f6` |
 | 18 | `18-ENGINE-LETTER-MUTATION.md` | Per-wave letter mutation mechanic | ✅ done | `9383ee7` |
-| 19 | `19-DICTIONARY-UPGRADE.md` | Game-grade dictionary (bigger, popular, no names) | ⬜ pending | — |
+| 19 | `19-DICTIONARY-UPGRADE.md` | Game-grade dictionary (bigger, popular, no names) | ✅ done | `dce49ac` |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -183,3 +183,13 @@ Final state:
 - Launch smoke test (orchestrator): app ran 12 s without a crash and wrote proper Info entries to the log.
 - Interpretation note: the request's "NUNit" was implemented as **NLog** (NUnit is a test framework and cannot capture runtime errors).
 - Remaining human-only items: visual pass (window stability feel, mutation flourish visibility, log readability).
+
+## Phase 4 — content quality
+
+### Step 19 — game-grade dictionary (commit `dce49ac`)
+- New shipped default `data/words-game.txt`: **31,139 words** = OpenSubtitles frequency top-50k ∩ hunspell en_US (lowercase entries only → proper nouns structurally excluded; SFX/PFX affix expansion applied so inflections like "tools" survive). One documented manual exclusion: `john` (a lowercase toilet/client noun in hunspell); scan of ~50 famous names/places found no other leaks ("phoenix"/"napoleon" survive as legitimate common nouns). Spot checks: tiara/laser/crane/tools/stone in; ohio/texas/london/paris/john/mary out.
+- Default switched in `GameConfig` + `gameconfig.default.json`; `AppConfigLoader` migrates configs still pinned to the legacy default `data/words-10k.txt` (exact-string match; custom/words-full paths respected); `tools/make-wordlist.ps1 -List game` regenerates byte-identically (sha256 stable; `-List 10k` still reproduces the legacy file); words-10k/words-full remain selectable; TECHNICAL_PLAN Dictionary section rewritten.
+- Checkpoint verified by orchestrator: build 0 errors; `dotnet test` → 110/110 (new game-grade contract test; perf smoke 134 ms with the 3.3× trie, budget 500 ms); spot-check greps confirmed.
+- **Real-world migration proof (orchestrator's launch smoke test)**: the user's own `%AppData%\Tiara\config.json` still says `"wordListPath": "data/words-10k.txt"`, and the running app composed **31,139 words from words-game.txt** — the migration works on real data.
+- Subagent's headless harness (deleted; %AppData% moved aside/restored): fresh start, legacy-pinned migration, words-full respected, settings switch to 10k (which does contain "ohio" — the legacy file itself, proving the difference), startup compose 1.3 s / cached first move 21 ms.
+- Notes: a phantom CRLF-only modification of words-10k.txt left by the subagent's regeneration experiment was restored by the orchestrator (content identical, tree clean).
