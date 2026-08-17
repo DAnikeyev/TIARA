@@ -24,9 +24,10 @@ public partial class HowToPlayWindow : Window
             "Chains are capped at 10 combo waves.\n\n" +
             "After every wave, one tile whose letter appears more than twice on the board mutates " +
             "to a new letter — boards keep evolving.\n\n" +
-            "Both rules are toggleable in Settings: chain reactions (combos) can be switched off " +
-            "for single-wave moves, and word paths can be restricted to straight lines only " +
-            "(no L-shaped bends).\n\n" +
+            "Several rules are toggleable in Settings: chain reactions (combos) can be switched off " +
+            "for single-wave moves, word paths can be restricted to straight lines only " +
+            "(no L-shaped bends), and diagonal lines can be disabled entirely " +
+            "(horizontal/vertical words only).\n\n" +
             "Shortcuts: R deals a new board, S shuffles the letters. While a move is animating, " +
             "a click anywhere skips to its end.";
     }

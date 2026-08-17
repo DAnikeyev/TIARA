@@ -36,6 +36,7 @@ public sealed class SettingsPage : ContentPage
     private readonly Entry _maxComboWaves;
     private readonly CheckBox _allowCombos;
     private readonly CheckBox _allowBentPaths;
+    private readonly CheckBox _allowDiagonals;
     private readonly Entry _swapMs;
     private readonly Entry _removeMs;
     private readonly Entry _fallMs;
@@ -95,6 +96,12 @@ public sealed class SettingsPage : ContentPage
             HorizontalOptions = LayoutOptions.Start,
             BackgroundColor = Color.FromArgb("#FF3A4150"),
         };
+        _allowDiagonals = new CheckBox
+        {
+            IsChecked = current.AllowDiagonals,
+            HorizontalOptions = LayoutOptions.Start,
+            BackgroundColor = Color.FromArgb("#FF3A4150"),
+        };
         _swapMs = Numeric(current.AnimationMs.Swap.ToString());
         _removeMs = Numeric(current.AnimationMs.Remove.ToString());
         _fallMs = Numeric(current.AnimationMs.Fall.ToString());
@@ -144,6 +151,7 @@ public sealed class SettingsPage : ContentPage
                     Row("Max combo waves (1–1000)", _maxComboWaves),
                     Row("Allow combos (cascade chains)", _allowCombos),
                     Row("Allow bent (L-shaped) word paths", _allowBentPaths),
+                    Row("Allow diagonal lines", _allowDiagonals),
                     Row("Swap animation, ms", _swapMs),
                     Row("Remove animation, ms", _removeMs),
                     Row("Fall animation, ms", _fallMs),
@@ -197,6 +205,7 @@ public sealed class SettingsPage : ContentPage
             MaxComboWaves = maxComboWaves.Value,
             AllowCombos = _allowCombos.IsChecked,
             AllowBentPaths = _allowBentPaths.IsChecked,
+            AllowDiagonals = _allowDiagonals.IsChecked,
             AnimationMs = new AnimationTimings
             {
                 Swap = swap.Value,

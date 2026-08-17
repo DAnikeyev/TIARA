@@ -160,6 +160,75 @@ public class WordFinderTests
         Assert.Equal(new[] { (0, 0), (0, 1), (0, 2), (0, 3), (0, 4) }, straightWord.Path);
     }
 
+    // ---- diagonal toggle (Step 24) ------------------------------------------
+
+    [Fact]
+    public void DiagonalsDisabled_StraightDiagonalWordNotFound_OrthogonalUnaffected()
+    {
+        // "crane" laid along the main diagonal (top-left → bottom-right).
+        var diagonal = FromRows(
+            "CXXXX",
+            "XRXXX",
+            "XXAXX",
+            "XXXNX",
+            "XXXXE");
+        var finder = Finder("crane");
+
+        // Orthogonal steps only: the diagonal run is invisible…
+        Assert.Empty(finder.FindWords(diagonal, Anchors((0, 0)), 5, allowDiagonals: false));
+
+        // …while the default (diagonals allowed) still finds it, and a horizontal
+        // word is found identically with the flag off.
+        var diagonalWord = Assert.Single(finder.FindWords(diagonal, Anchors((0, 0)), 5));
+        Assert.Equal("crane", diagonalWord.Word);
+
+        var horizontal = FromRows(
+            "CRANE",
+            "XXXXX",
+            "XXXXX",
+            "XXXXX",
+            "XXXXX");
+        var horizontalWord = Assert.Single(
+            finder.FindWords(horizontal, Anchors((0, 0)), 5, allowDiagonals: false));
+        Assert.Equal("crane", horizontalWord.Word);
+    }
+
+    [Fact]
+    public void DiagonalsDisabled_BentPathMayStillBend_WithOrthogonalSegments()
+    {
+        // "crane" as an L: C→R→A horizontally, then A→N→E straight down (column 2) —
+        // every segment orthogonal, so the bent path survives the diagonal restriction.
+        var board = FromRows(
+            "CRAXX",
+            "XXNXX",
+            "XXEXX",
+            "XXXXX",
+            "XXXXX");
+        var finder = Finder("crane");
+
+        var word = Assert.Single(finder.FindWords(board, Anchors((0, 0)), 5, allowDiagonals: false));
+        Assert.Equal("crane", word.Word);
+        Assert.Equal(new[] { (0, 0), (0, 1), (0, 2), (1, 2), (2, 2) }, word.Path);
+    }
+
+    [Fact]
+    public void DiagonalsDisabled_BentPathWithDiagonalSegmentNotFound()
+    {
+        // "crane" with one bend into a diagonal second segment: C→R→A horizontal,
+        // then A bends ↘ through N(1,3) to E(2,4). Invisible with diagonals off
+        // (the bend may not step diagonally), found by default.
+        var board = FromRows(
+            "CRAXX",
+            "XXXNX",
+            "XXXXE",
+            "XXXXX",
+            "XXXXX");
+        var finder = Finder("crane");
+
+        Assert.Empty(finder.FindWords(board, Anchors((0, 0)), 5, allowDiagonals: false));
+        Assert.Single(finder.FindWords(board, Anchors((0, 0)), 5));
+    }
+
     // ---- dictionary / length restrictions ----------------------------------
 
     [Fact]

@@ -245,7 +245,7 @@ public sealed class GameEngine
             if (wave > Config.MaxComboWaves)
                 break;
 
-            var words = Finder.FindWords(Board, currentAnchors, Config.MinWordLength, Config.AllowBentPaths);
+            var words = Finder.FindWords(Board, currentAnchors, Config.MinWordLength, Config.AllowBentPaths, Config.AllowDiagonals);
             if (words.Count == 0)
                 break;
 
@@ -511,7 +511,7 @@ public sealed class GameEngine
         board.Swap(a, b);
         try
         {
-            return Finder.FindWords(board, new[] { a, b }, Config.MinWordLength, Config.AllowBentPaths).Count > 0;
+            return Finder.FindWords(board, new[] { a, b }, Config.MinWordLength, Config.AllowBentPaths, Config.AllowDiagonals).Count > 0;
         }
         finally
         {

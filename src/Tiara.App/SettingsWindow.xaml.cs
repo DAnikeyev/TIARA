@@ -37,6 +37,7 @@ public partial class SettingsWindow : Window
         MaxComboWavesBox.Text = current.MaxComboWaves.ToString();
         AllowCombosBox.IsChecked = current.AllowCombos;
         AllowBentPathsBox.IsChecked = current.AllowBentPaths;
+        AllowDiagonalsBox.IsChecked = current.AllowDiagonals;
         SwapMsBox.Text = current.AnimationMs.Swap.ToString();
         RemoveMsBox.Text = current.AnimationMs.Remove.ToString();
         FallMsBox.Text = current.AnimationMs.Fall.ToString();
@@ -151,6 +152,7 @@ public partial class SettingsWindow : Window
             MaxComboWaves = maxComboWaves,
             AllowCombos = AllowCombosBox.IsChecked == true,
             AllowBentPaths = AllowBentPathsBox.IsChecked == true,
+            AllowDiagonals = AllowDiagonalsBox.IsChecked == true,
             AnimationMs = new AnimationTimings { Swap = swapMs, Remove = removeMs, Fall = fallMs, Spawn = spawnMs },
         };
 

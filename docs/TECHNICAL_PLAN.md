@@ -62,13 +62,14 @@ A match-3 / word hybrid: an N×N grid of letters. Swap two adjacent (orthogonal)
 ```json
 {
   "boardSize": 8,
-  "letters": "EEEEAAAIIOTNNSSRR",   // weighted alphabet; 15 most frequent English letters by default
+  "letters": "EAUIOERTYUIOPASDFGHKLCBNM",   // weighted alphabet; full alphabet + extra vowels (Step 24 default)
   "minWordLength": 5,
-  "wordListPath": "data/words-10k.txt",
+  "wordListPath": "data/words-game.txt",
   "seed": null,                      // null = random each run
   "spawnAttempts": 60,               // shuffle retries to get a solvable-ish board
   "allowCombos": true,               // Step 23: false = strictly single-wave moves
-  "allowBentPaths": true,            // Step 23: false = straight 8-direction lines only
+  "allowBentPaths": true,            // Step 23: false = straight lines only
+  "allowDiagonals": true,            // Step 24: false = horizontal/vertical lines only
   "animationMs": { "swap": 180, "remove": 220, "fall": 260, "spawn": 200 }
 }
 ```
@@ -95,7 +96,7 @@ For each anchor cell a in {swapped1, swapped2}:
 ```
 Trie pruning means dead-end prefixes cut entire branches; cost is tiny for N=8, 10k words. The trie also stores `IsWord` and word string at terminal nodes.
 
-Path shape is **toggleable** (Step 23): `allowBentPaths: false` (checkbox in Settings, default true) prunes the bend branch entirely — only the 8 straight directions count. The flag threads through every engine finder call site (the TrySwap cascade, Shuffle's auto-clear, `HasAnyValidSwap`, `WouldCreateWord`, `FindAnyValidSwap`), so hints and dead-board detection always agree with the scoring rules.
+Path shape is **toggleable** (Step 23): `allowBentPaths: false` (checkbox in Settings, default true) prunes the bend branch entirely — only the 8 straight directions count. **Diagonals are toggleable too** (Step 24): `allowDiagonals: false` (checkbox in Settings, default true) restricts every step — straight or bent — to the orthogonal directions, so words run horizontally/vertically only; it combines freely with the bend toggle (an L-shape of horizontal+vertical segments survives with diagonals off). Both flags thread through every engine finder call site (the TrySwap cascade, Shuffle's auto-clear, `HasAnyValidSwap`, `WouldCreateWord`, `FindAnyValidSwap`), so hints and dead-board detection always agree with the scoring rules.
 
 ### Gravity & spawn
 - After removal: for each column, tiles fall to fill gaps (stable `Tile.Id`s preserved so UI animates the same visual tile to its new position).

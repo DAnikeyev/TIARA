@@ -35,6 +35,16 @@ public sealed class WordFinder
     /// <summary>Column offsets of the 8 directions; see <see cref="DR"/> for the ordering invariant.</summary>
     private static readonly int[] DC = { -1, 0, 1, -1, 1, -1, 0, 1 };
 
+    /// <summary>All 8 step directions (orthogonal + diagonal indices into <see cref="DR"/>/<see cref="DC"/>).</summary>
+    private static readonly int[] AllDirections = { 0, 1, 2, 3, 4, 5, 6, 7 };
+
+    /// <summary>
+    /// The orthogonal subset (up/left/right/down — the indices with a zero row or
+    /// column offset). Used when diagonals are disabled: both straight runs and bent
+    /// segments may only step in these directions.
+    /// </summary>
+    private static readonly int[] OrthogonalDirections = { 1, 3, 4, 6 };
+
     private readonly Trie _trie;
 
     public WordFinder(Trie trie)
@@ -49,10 +59,16 @@ public sealed class WordFinder
     /// A word is recorded the moment its terminal node is reached — it may end
     /// mid-extension while the DFS continues toward longer words on the same line.
     /// <paramref name="allowBentPaths"/> false (Step 23) prunes the bend branch
-    /// entirely: only straight 8-direction lines are considered.
+    /// entirely: only straight lines are considered. <paramref name="allowDiagonals"/>
+    /// false (Step 24) restricts every step — straight or bent — to the orthogonal
+    /// directions (horizontal/vertical segments only).
     /// </summary>
     public IReadOnlyList<FoundWord> FindWords(
-        Board board, IReadOnlyList<(int Row, int Col)> anchors, int minLength, bool allowBentPaths = true)
+        Board board,
+        IReadOnlyList<(int Row, int Col)> anchors,
+        int minLength,
+        bool allowBentPaths = true,
+        bool allowDiagonals = true)
     {
         ArgumentNullException.ThrowIfNull(board);
         ArgumentNullException.ThrowIfNull(anchors);
@@ -67,7 +83,8 @@ public sealed class WordFinder
             return results;
 
         var anchorSet = new HashSet<(int Row, int Col)>(anchors);
-        new Search(_trie, board, anchorSet, minLength, allowBentPaths, results).Run();
+        var directions = allowDiagonals ? AllDirections : OrthogonalDirections;
+        new Search(_trie, board, anchorSet, minLength, allowBentPaths, directions, results).Run();
         return results;
     }
 
@@ -80,13 +97,14 @@ public sealed class WordFinder
         private readonly int _minLength;
         private readonly int _maxLength;
         private readonly bool _allowBent;
+        private readonly int[] _directions;
         private readonly List<FoundWord> _results;
         private readonly List<(int Row, int Col)> _path = new();
         private int _anchorHits;
 
         public Search(
             Trie trie, Board board, HashSet<(int Row, int Col)> anchors, int minLength,
-            bool allowBent, List<FoundWord> results)
+            bool allowBent, int[] directions, List<FoundWord> results)
         {
             _trie = trie;
             _board = board;
@@ -94,6 +112,7 @@ public sealed class WordFinder
             _minLength = minLength;
             _maxLength = trie.MaxDepth;
             _allowBent = allowBent;
+            _directions = directions;
             _results = results;
         }
 
@@ -107,7 +126,7 @@ public sealed class WordFinder
                 _path.Add((row, col));
                 _anchorHits = _anchors.Contains((row, col)) ? 1 : 0;
 
-                for (var d = 0; d < 8; d++)
+                foreach (var d in _directions)
                     Extend(row + DR[d], col + DC[d], start!, d, bent: false);
 
                 _path.RemoveAt(_path.Count - 1);
@@ -147,10 +166,12 @@ public sealed class WordFinder
                 Extend(row + DR[dir], col + DC[dir], next, dir, bent);
 
                 // …or bends exactly once (d2 is neither dir nor its opposite, 7-dir).
-                // Straight-only mode (Step 23) never takes the bend branch.
+                // Straight-only mode (Step 23) never takes the bend branch; with
+                // diagonals disabled (Step 24) the bend candidates are already the
+                // orthogonal subset.
                 if (_allowBent && !bent)
                 {
-                    for (var d = 0; d < 8; d++)
+                    foreach (var d in _directions)
                     {
                         if (d == dir || d == 7 - dir)
                             continue;

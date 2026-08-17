@@ -41,7 +41,7 @@ public class ConfigTests : IDisposable
         var json = File.ReadAllText(path);
 
         Assert.Contains("\"boardSize\": 8", json);
-        Assert.Contains("\"letters\": \"EEEEAAAIIOTNNSSRR\"", json);
+        Assert.Contains("\"letters\": \"EAUIOERTYUIOPASDFGHKLCBNM\"", json);
         Assert.Contains("\"minWordLength\": 5", json);
         Assert.Contains("\"wordListPath\": \"data/words-game.txt\"", json);
         Assert.Contains("\"seed\": null", json);
@@ -61,7 +61,7 @@ public class ConfigTests : IDisposable
         Assert.Equal(GameConfig.Default, loaded);
         Assert.Null(loaded.Seed);
         Assert.Equal(8, loaded.BoardSize);
-        Assert.Equal("EEEEAAAIIOTNNSSRR", loaded.Letters);
+        Assert.Equal("EAUIOERTYUIOPASDFGHKLCBNM", loaded.Letters);
     }
 
     [Fact]

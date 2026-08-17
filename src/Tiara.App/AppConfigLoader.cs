@@ -38,6 +38,13 @@ public static class AppConfigLoader
     public const string LegacyDefaultWordListPath = "data/words-10k.txt";
 
     /// <summary>
+    /// The weighted alphabet that was the default before Step 24. Configs carrying
+    /// exactly this string are treated as "not customized" and pick up the new
+    /// flat-vowel default (a deliberately changed alphabet never matches).
+    /// </summary>
+    public const string LegacyDefaultLetters = "EEEEAAAIIOTNNSSRR";
+
+    /// <summary>
     /// Loads the effective configuration: the shipped defaults, replaced by the user
     /// file when one exists and readable. Missing files are not errors (defaults
     /// apply). A user file that omits members gets <see cref="GameConfig.Default"/>
@@ -54,13 +61,13 @@ public static class AppConfigLoader
     public static GameConfig LoadEffective()
     {
         var config = ConfigStore.TryLoad(DefaultConfigPath, out var shipped)
-            ? MigrateLegacyWordList(shipped!)
+            ? Migrate(shipped!)
             : FallbackToDefaults(DefaultConfigPath);
 
         if (File.Exists(UserConfigPath))
         {
             if (ConfigStore.TryLoad(UserConfigPath, out var user))
-                config = MigrateLegacyWordList(user!);
+                config = Migrate(user!);
             else
             {
                 PreserveBrokenUserConfig();
@@ -97,14 +104,21 @@ public static class AppConfigLoader
     }
 
     /// <summary>
-    /// Rewrites the pre-Step-19 default word-list path (<see cref="LegacyDefaultWordListPath"/>,
-    /// exact match) to the current <see cref="GameConfig.Default"/> path; every other
-    /// path passes through untouched.
+    /// Rewrites the pre-Step-19 default word-list path and the pre-Step-24 default
+    /// alphabet (both exact matches — the strings the shipped defaults wrote, never
+    /// a deliberate user choice) to the current <see cref="GameConfig.Default"/>
+    /// values; everything else passes through untouched.
     /// </summary>
-    private static GameConfig MigrateLegacyWordList(GameConfig config) =>
-        string.Equals(config.WordListPath, LegacyDefaultWordListPath, StringComparison.Ordinal)
-            ? config with { WordListPath = GameConfig.Default.WordListPath }
-            : config;
+    private static GameConfig Migrate(GameConfig config)
+    {
+        if (string.Equals(config.WordListPath, LegacyDefaultWordListPath, StringComparison.Ordinal))
+            config = config with { WordListPath = GameConfig.Default.WordListPath };
+
+        if (string.Equals(config.Letters, LegacyDefaultLetters, StringComparison.Ordinal))
+            config = config with { Letters = GameConfig.Default.Letters };
+
+        return config;
+    }
 
     /// <summary>The shipped default config, next to the exe (data folder copied by the csproj).</summary>
     public static string DefaultConfigPath { get; } = Path.Combine(

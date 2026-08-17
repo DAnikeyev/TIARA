@@ -21,6 +21,9 @@ public static class MobileConfigLoader
     /// <summary>The dictionary that was the shipped default before Step 19 (see the technical plan).</summary>
     public const string LegacyDefaultWordListPath = "data/words-10k.txt";
 
+    /// <summary>The weighted alphabet that was the default before Step 24 (exact match migrates).</summary>
+    public const string LegacyDefaultLetters = "EEEEAAAIIOTNNSSRR";
+
     /// <summary>
     /// The effective configuration: shipped defaults, replaced by the user file when
     /// one exists and is readable. Missing files are not errors (Core defaults apply);
@@ -29,14 +32,14 @@ public static class MobileConfigLoader
     public static GameConfig LoadEffective()
     {
         var config = ConfigStore.TryLoad(MobilePaths.DefaultConfigPath, out var shipped)
-            ? MigrateLegacyWordList(shipped!)
+            ? Migrate(shipped!)
             : GameConfig.Default;
 
         if (File.Exists(MobilePaths.UserConfigPath))
         {
             if (ConfigStore.TryLoad(MobilePaths.UserConfigPath, out var user))
             {
-                config = MigrateLegacyWordList(user!);
+                config = Migrate(user!);
             }
             else
             {
@@ -62,9 +65,19 @@ public static class MobileConfigLoader
         }
     }
 
-    /// <summary>Rewrites the exact legacy default word-list path to the current default; any other path passes through.</summary>
-    private static GameConfig MigrateLegacyWordList(GameConfig config) =>
-        string.Equals(config.WordListPath, LegacyDefaultWordListPath, StringComparison.Ordinal)
-            ? config with { WordListPath = GameConfig.Default.WordListPath }
-            : config;
+    /// <summary>
+    /// Rewrites the pre-Step-19 default word-list path and the pre-Step-24 default
+    /// alphabet (both exact matches — the shipped defaults, never a deliberate user
+    /// choice) to the current defaults; everything else passes through.
+    /// </summary>
+    private static GameConfig Migrate(GameConfig config)
+    {
+        if (string.Equals(config.WordListPath, LegacyDefaultWordListPath, StringComparison.Ordinal))
+            config = config with { WordListPath = GameConfig.Default.WordListPath };
+
+        if (string.Equals(config.Letters, LegacyDefaultLetters, StringComparison.Ordinal))
+            config = config with { Letters = GameConfig.Default.Letters };
+
+        return config;
+    }
 }

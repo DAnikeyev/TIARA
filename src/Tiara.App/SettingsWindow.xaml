@@ -25,6 +25,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBlock Grid.Row="0" Grid.Column="0" Text="Board size (3–20):"
@@ -99,6 +100,9 @@
             <CheckBox x:Name="AllowBentPathsBox" Grid.Row="9" Grid.Column="0" Grid.ColumnSpan="3"
                       Content="Allow bent (L-shaped) word paths" Margin="0,4,0,0" VerticalAlignment="Center"
                       ToolTip="Unchecked = words count only along straight lines (horizontal, vertical, diagonal), never one-bend L-shapes." />
+            <CheckBox x:Name="AllowDiagonalsBox" Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="3"
+                      Content="Allow diagonal lines" Margin="0,4,0,0" VerticalAlignment="Center"
+                      ToolTip="Unchecked = words count only along horizontal and vertical lines (straight or bent); diagonal runs are ignored everywhere, including hints and dead-board detection." />
         </Grid>
 
         <!-- Inline validation message; MinHeight keeps the layout stable when it appears. -->

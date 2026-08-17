@@ -9,8 +9,12 @@ public sealed record GameConfig
     /// <summary>Board dimension N (board is N×N). Must be in [3, 20].</summary>
     public int BoardSize { get; init; } = 8;
 
-    /// <summary>Weighted alphabet: letter frequency on the board is proportional to repetition count.</summary>
-    public string Letters { get; init; } = "EEEEAAAIIOTNNSSRR";
+    /// <summary>
+    /// Weighted alphabet: letter frequency on the board is proportional to repetition
+    /// count. Default is the full alphabet with extra vowels (flatter distribution,
+    /// Step 24) — previously the weighted top-15 string "EEEEAAAIIOTNNSSRR".
+    /// </summary>
+    public string Letters { get; init; } = "EAUIOERTYUIOPASDFGHKLCBNM";
 
     /// <summary>Minimum length for a swap to count as a word. Must be in [3, BoardSize*2].</summary>
     public int MinWordLength { get; init; } = 5;
@@ -52,6 +56,14 @@ public sealed record GameConfig
     /// dead-board detection) applies the same restriction.
     /// </summary>
     public bool AllowBentPaths { get; init; } = true;
+
+    /// <summary>
+    /// Whether word paths may run diagonally (Step 24). Default true (8 directions).
+    /// False = orthogonal lines only (horizontal/vertical segments); combines freely
+    /// with <see cref="AllowBentPaths"/> — a bent path may still bend, but every
+    /// segment must be horizontal or vertical. Applies at every engine call site.
+    /// </summary>
+    public bool AllowDiagonals { get; init; } = true;
 
     /// <summary>Animation durations in milliseconds, read by the UI when playing engine events.</summary>
     public AnimationTimings AnimationMs { get; init; } = new();

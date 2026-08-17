@@ -1,6 +1,6 @@
 {
   "boardSize": 8,
-  "letters": "EEEEAAAIIOTNNSSRR",
+  "letters": "EAUIOERTYUIOPASDFGHKLCBNM",
   "minWordLength": 5,
   "wordListPath": "data/words-game.txt",
   "seed": null,
@@ -8,6 +8,7 @@
   "maxComboWaves": 10,
   "allowCombos": true,
   "allowBentPaths": true,
+  "allowDiagonals": true,
   "animationMs": {
     "swap": 180,
     "remove": 220,

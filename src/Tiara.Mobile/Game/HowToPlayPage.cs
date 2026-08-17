@@ -36,9 +36,10 @@ public sealed class HowToPlayPage : ContentPage
                             "Chains are capped at 10 combo waves.\n\n" +
                             "After every wave, one tile whose letter appears more than twice on the board mutates " +
                             "to a new letter — boards keep evolving.\n\n" +
-                            "Both rules are toggleable in Settings: chain reactions (combos) can be switched off " +
-                            "for single-wave moves, and word paths can be restricted to straight lines only " +
-                            "(no L-shaped bends).",
+                            "Several rules are toggleable in Settings: chain reactions (combos) can be switched off " +
+                            "for single-wave moves, word paths can be restricted to straight lines only " +
+                            "(no L-shaped bends), and diagonal lines can be disabled entirely " +
+                            "(horizontal/vertical words only).",
                         TextColor = Colors.White,
                         FontSize = 14,
                     },
