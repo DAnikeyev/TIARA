@@ -65,6 +65,15 @@ public sealed record GameConfig
     /// </summary>
     public bool AllowDiagonals { get; init; } = true;
 
+    /// <summary>
+    /// Word-trail mode (branch <c>word-trail</c>, Step 25): how many direction changes
+    /// a traced path may contain. <c>1</c> = the classic one-bend L shape;
+    /// <c>null</c> = unlimited bends (free-form Boggle-style trails, this mode's
+    /// default); <c>0</c> = straight lines only. Ignored by the swap-mode engine,
+    /// which is governed by <see cref="AllowBentPaths"/> instead.
+    /// </summary>
+    public int? MaxBends { get; init; }
+
     /// <summary>Animation durations in milliseconds, read by the UI when playing engine events.</summary>
     public AnimationTimings AnimationMs { get; init; } = new();
 

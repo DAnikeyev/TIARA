@@ -90,6 +90,21 @@ public sealed record SpawnedTile(int TileId, char Letter, int Row, int Col);
 public sealed record TileMutated(int TileId, char OldLetter, char NewLetter, TilePos Pos) : IEngineEvent;
 
 /// <summary>
+/// Word-trail mode (branch <c>word-trail</c>): the submitted trail spells a valid
+/// dictionary word within the configured bend limit — the UI can celebrate (word
+/// popup) before the removal wave that follows. The path is the trace the player
+/// drew, in drawing order.
+/// </summary>
+public sealed record WordApplied(string Word, IReadOnlyList<TilePos> Path) : IEngineEvent;
+
+/// <summary>
+/// Word-trail mode: the submitted trail is not a valid word (or breaks a path rule).
+/// The board is untouched; the UI shakes/fades the trail. <see cref="Letters"/> is the
+/// traced letter sequence (upper-case, one per path cell) — it is usually not a word.
+/// </summary>
+public sealed record WordRejected(string Letters, IReadOnlyList<TilePos> Path) : IEngineEvent;
+
+/// <summary>
 /// Always the last event of a move (swap or shuffle): the move's summary. The UI
 /// stops animating and updates its score display from <see cref="MoveResult.Score"/>
 /// (the engine's cumulative score after the move).
