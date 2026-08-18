@@ -27,7 +27,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 19 | `19-DICTIONARY-UPGRADE.md` | Game-grade dictionary (bigger, popular, no names) | ✅ done | `dce49ac` |
 | 20 | `20-MOBILE-ANDROID.md` | Android app (Tiara.Core shared) + Windows install instructions | ✅ done | `27d29d5` |
 | 21 | `21-STABILITY-PERF.md` | Scenario hardening, crash fixes, profiled perf wins | ✅ done | `d7c3155` |
-| 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ⬜ pending | — |
+| 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ✅ done | see entry |
 | 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off, bent vs straight paths | ✅ done | `660e7dd` |
 | 24 | — (direct change) | Flat-vowel default alphabet + allow-diagonals toggle; first push; win-x64 release | ✅ done | `e0c41af` |
 
@@ -235,3 +235,9 @@ Planned in `plan/20-MOBILE-ANDROID.md` … `plan/22-GAME-DESIGN-RESEARCH.md` (co
 - **Scenario results** (temporary harnesses, deleted after): Core 37/37, storage 14/14, UI 8/8, second-harness core 19/19 — extreme configs (3×3…20×20, min-word 3…40, degenerate alphabets, spawnAttempts 1, cap 1/1000, toggles off/on), 1000-move soaks, shuffle storms ×50, rapid skip-clicks, settings churn mid-playback, dead boards, corrupt/missing storage, hostile word files.
 - **Bugs found & fixed**: (1) a config file with a stray leading BOM character (double-BOM writes) failed JSON parsing — `ConfigStore.Load` now skips a leading U+FEFF (+ regression test; harness scenario passes). (2) The harness's restart-storm expectation contradicted Core's documented seeded-rng contract — harness assertion corrected (restart continues the rng; first-board replay is the App's recompose path).
 - `dotnet test` → **139/139**; Release build green. Superseded step-21 WIP stash dropped after the committed work covered its entire scope; harness backup incident from the dead agent cleaned up (user data restored intact; older snapshot preserved as `%AppData%\Tiara.step21-harness-backup.stale-20260817`).
+
+### Step 22 — game design research & suggestions (list-only)
+- `docs/GAME_DESIGN_SUGGESTIONS.md` written: 8 sections of prioritized ideas (fun/juice, goals/modes, progression/meta, difficulty/onboarding, loop optimization, mobile UX, analytics) — each with what/why/effort/impact/validation — grounded in cited sources (Juice-it-or-Lose-it GDC, Wordscapes GDC, Bookworm/Alphabear design notes, Scrabble letter-distribution literature) and our own Step-21/22 measurements.
+- Parameter matrix measured via a temporary harness (deleted after; 54 cells × 20 seeded boards × 10 moves): the shipped default (31k dict, 8×8, min 5, flat-vowel) validated — 0 dead boards, ~47 valid swaps at birth, 5.7 words/move, combo ×2.9; Scrabble-frequency letters beat both alternatives at min 5 (56 vs 46 swaps) — the top tuning candidate; vowel-heavy consistently starves boards; 10k + min5 borders on dead (up to 20% on 5×5); min ≤ 3 cascades to the cap on every move.
+- No gameplay/UI code changed (`git diff` docs+plan only); `dotnet test` still 139/139.
+- Notes: subagent infrastructure was flaky this evening (usage-limit kill, then a 10-minute-inactivity death mid-step-21) — steps 21–22 were completed directly by the orchestrator on top of the dead agent's sound unfinished work.
