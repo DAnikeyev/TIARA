@@ -135,6 +135,14 @@ public sealed class AnimationPlayer
                     case TileMutated mutated:
                         await PlayMutation(mutated);
                         break;
+                    case WordApplied applied:
+                        // The trail's word popup rides the removal wave that follows
+                        // (PlayRemoval raises WordFormed and spawns the popup) —
+                        // nothing to animate on this event itself.
+                        break;
+                    case WordRejected rejected:
+                        await PlayRejection(rejected);
+                        break;
                     case MoveFinished finished:
                         MoveCompleted?.Invoke(finished.Result);
                         break;
@@ -289,6 +297,39 @@ public sealed class AnimationPlayer
         await Task.WhenAll(
             view.HintPulse(1, Effective(MutationMs)),
             view.SetLetterWithFlourish(mutated.NewLetter, Effective(MutationMs)));
+    }
+
+    /// <summary>
+    /// Word-trail mode: the submitted trail is not a word. The traced views flash a
+    /// red border for a readable beat (skippable like every gap), then go back to
+    /// their normal look. The board itself is untouched by the engine.
+    /// </summary>
+    private async Task PlayRejection(WordRejected rejected)
+    {
+        var views = rejected.Path
+            .Select(p => _board.TileAt(p.Row, p.Col))
+            .Where(v => v is not null)
+            .Select(v => v!)
+            .ToList();
+        if (views.Count == 0 || _skipRequested || _cancelled)
+            return;
+
+        foreach (var view in views)
+            view.BorderBrush = RejectedBorder;
+        await Gap(RejectedMs);
+        foreach (var view in views)
+            view.ApplySelected(false); // restores the normal fill/border pair
+    }
+
+    private const int RejectedMs = 300;
+
+    private static readonly System.Windows.Media.Brush RejectedBorder = Frozen(
+        new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC0, 0x39, 0x2B)));
+
+    private static System.Windows.Media.Brush Frozen(System.Windows.Media.Brush brush)
+    {
+        brush.Freeze();
+        return brush;
     }
 
     /// <summary>A duration that collapses to 0 once a skip was requested — remaining effects snap.</summary>

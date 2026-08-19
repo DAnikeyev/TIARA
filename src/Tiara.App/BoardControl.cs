@@ -8,15 +8,17 @@ using Tiara.Core;
 namespace Tiara.App;
 
 /// <summary>
-/// The board surface: renders one <see cref="TileView"/> per tile of a
-/// <see cref="Core.Board"/> — kept in a dictionary keyed by tile id — and translates
-/// mouse input into <see cref="SwapRequested"/>. Selection rules: same tile
-/// deselects; an orthogonally adjacent tile swaps; any other tile moves the
-/// selection. Dragging (press, move onto a neighbor, release) swaps in one gesture.
+/// The board surface (word-trail branch): renders one <see cref="TileView"/> per tile
+/// of a <see cref="Core.Board"/> — kept in a dictionary keyed by tile id — and
+/// translates pointer input into <see cref="TrailSubmitted"/>. The player presses on
+/// a tile, drags through 8-adjacent tiles (diagonals included unless
+/// <see cref="DiagonalStepsAllowed"/> is off) to trace a word, and releases to
+/// submit; stepping back onto the previous tile backtracks one step. Mouse and touch
+/// drive the same trail logic.
 /// </summary>
 /// <remarks>
-/// Since Step 07 the board is only fully re-rendered on Restart/Shuffle/settings
-/// changes (<see cref="RenderBoard"/>); during a move the <see cref="Player"/>
+/// The board is only fully re-rendered on Restart/Shuffle/settings changes
+/// (<see cref="RenderBoard"/>); during a move the <see cref="Player"/>
 /// (<see cref="AnimationPlayer"/>) is the source of truth — it moves, fades, adds
 /// and removes tile views per the engine's event log. While it plays,
 /// <see cref="IsInputLocked"/> is held; a click while locked is routed to
@@ -122,9 +124,6 @@ public sealed class BoardControl : Canvas
     /// <summary>Generation of the running hint flash; bumping it retires the pulse loop early.</summary>
     private int _hintRun;
 
-    /// <summary>The player asked for a swap of two orthogonally adjacent cells.</summary>
-    public event EventHandler<SwapRequestedEventArgs>? SwapRequested;
-
     /// <summary>The player that animates engine event logs on this board.</summary>
     public AnimationPlayer Player { get; }
 
@@ -176,6 +175,8 @@ public sealed class BoardControl : Canvas
         _board = board;
         _selected = null;
         _dragAnchor = null;
+        _trail.Clear(); // a half-traced drag dies with the board it was tracing on
+        _trailActive = false;
         _affordances.Clear(); // Children.Clear() below takes the outlines off the canvas
         _hintRun++; // views are about to be discarded — a running hint flash retires
 
@@ -221,8 +222,21 @@ public sealed class BoardControl : Canvas
         }
     }
 
-    /// <summary>Clears the selection highlight (after moves, restarts, shuffles).</summary>
-    public void ClearSelection() => SetSelection(null);
+    /// <summary>
+    /// Clears any leftover selection highlight (playback start, restarts, shuffles).
+    /// Trail mode keeps no selection — this exists for the animation player's
+    /// playback-start cleanup and is a no-op unless a highlight leaked.
+    /// </summary>
+    public void ClearSelection()
+    {
+        if (_selected is not { } previous)
+            return;
+
+        if (TileAt(previous.Row, previous.Col) is { } view)
+            view.ApplySelected(false);
+        _selected = null;
+        UpdateAffordances();
+    }
 
     /// <summary>The selected cell, or null — read-only snapshot (assertions, diagnostics).</summary>
     public TilePos? SelectedCell => _selected;
@@ -311,6 +325,31 @@ public sealed class BoardControl : Canvas
                 return;
 
             await Task.WhenAll(viewA.HintPulse(1, HintPulseMs), viewB.HintPulse(1, HintPulseMs));
+        }
+    }
+
+    /// <summary>
+    /// The Hint flash, word-trail edition: pulses every tile of an engine-solved
+    /// word's path in lock-step — same generation guard, same fire-and-forget
+    /// contract as <see cref="ShowHintPulse"/>.
+    /// </summary>
+    public async Task ShowHintPathPulse(IReadOnlyList<TilePos> path)
+    {
+        var run = ++_hintRun;
+        var views = path
+            .Select(p => TileAt(p.Row, p.Col))
+            .Where(v => v is not null)
+            .Select(v => v!)
+            .ToList();
+        if (views.Count == 0)
+            return;
+
+        for (var pulse = 0; pulse < HintPulses; pulse++)
+        {
+            if (run != _hintRun || IsInputLocked)
+                return;
+
+            await Task.WhenAll(views.Select(v => v.HintPulse(1, HintPulseMs)));
         }
     }
 
@@ -513,12 +552,36 @@ public sealed class BoardControl : Canvas
             RemoveFrom(_banners, _banners[0]);
     }
 
+    /// <summary>
+    /// Word-trail input (branch <c>word-trail</c>): press on a tile, drag through
+    /// 8-adjacent tiles to trace a word, release to submit. Moving back onto the
+    /// previous tile backtracks one step. Touch and mouse drive the same trail logic —
+    /// touch handlers are attached explicitly (which suppresses WPF's touch→mouse
+    /// promotion for this element), so neither input double-fires.
+    /// </summary>
+    private readonly List<TilePos> _trail = new();
+
+    /// <summary>Whether a trail drag is in progress (mouse or touch).</summary>
+    private bool _trailActive;
+
+    /// <summary>
+    /// Whether diagonal steps may join a trail (from <see cref="GameConfig.AllowDiagonals"/>).
+    /// Orthogonal-only trails stay visually honest — the engine would reject diagonal ones anyway.
+    /// </summary>
+    public bool DiagonalStepsAllowed { get; set; } = true;
+
+    /// <summary>The player released a traced path; empty trails are never submitted.</summary>
+    public event EventHandler<TrailSubmittedEventArgs>? TrailSubmitted;
+
+    /// <summary>The trail cells traced so far (assertions); empty while no drag is active.</summary>
+    public IReadOnlyList<TilePos> CurrentTrail => _trail.ToList();
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         if (IsInputLocked)
         {
-            // A click anywhere mid-animation fast-forwards the move instead of selecting.
+            // A click anywhere mid-animation fast-forwards the move instead of tracing.
             Player.RequestSkip();
             return;
         }
@@ -526,25 +589,7 @@ public sealed class BoardControl : Canvas
         if (CellFromPoint(e.GetPosition(this)) is not { } cell)
             return;
 
-        if (_selected is { } selected)
-        {
-            if (cell == selected)
-            {
-                SetSelection(null); // same tile → deselect
-                return;
-            }
-
-            if (IsAdjacent(selected, cell))
-            {
-                RequestSwap(selected, cell); // adjacent tile → swap
-                return;
-            }
-
-            // Non-adjacent tile → the selection moves here; drag may start from it.
-        }
-
-        SetSelection(cell);
-        _dragAnchor = cell;
+        StartTrail(cell);
         CaptureMouse(); // keep receiving moves while the button is held
         e.Handled = true;
     }
@@ -552,50 +597,135 @@ public sealed class BoardControl : Canvas
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_dragAnchor is not { } anchor || IsInputLocked || e.LeftButton != MouseButtonState.Pressed)
+        if (!_trailActive || IsInputLocked || e.LeftButton != MouseButtonState.Pressed)
             return;
 
-        if (CellFromPoint(e.GetPosition(this)) is { } cell && cell != anchor && IsAdjacent(anchor, cell))
-            RequestSwap(anchor, cell); // dragged onto a neighbor → swap in one gesture
+        ExtendTrail(e.GetPosition(this));
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        EndDrag();
-    }
+        if (!_trailActive)
+            return;
 
-    private void RequestSwap(TilePos a, TilePos b)
-    {
-        EndDrag();
-        SetSelection(null);
-        SwapRequested?.Invoke(this, new SwapRequestedEventArgs(a, b));
-    }
-
-    private void EndDrag()
-    {
-        _dragAnchor = null;
         if (IsMouseCaptured)
             ReleaseMouseCapture();
+        SubmitTrail();
     }
 
-    private void SetSelection(TilePos? cell)
+    protected override void OnLostMouseCapture(MouseEventArgs e)
     {
-        if (_selected is { } previous && TryGetView(previous, out var oldView))
-            oldView.ApplySelected(false);
-
-        _selected = cell;
-
-        if (cell is { } next && TryGetView(next, out var newView))
-            newView.ApplySelected(true);
-
-        UpdateAffordances();
+        base.OnLostMouseCapture(e);
+        if (_trailActive)
+            SubmitTrail(); // capture stolen (alt-tab, dialog) — treat as release
     }
 
-    private bool TryGetView(TilePos pos, out TileView view)
+    protected override void OnTouchDown(TouchEventArgs e)
     {
-        view = null!;
-        return _board?[pos.Row, pos.Col] is { } tile && _tilesById.TryGetValue(tile.Id, out view!);
+        base.OnTouchDown(e);
+        if (IsInputLocked)
+        {
+            Player.RequestSkip();
+            return;
+        }
+
+        if (CellFromPoint(e.GetTouchPoint(this).Position) is not { } cell)
+            return;
+
+        StartTrail(cell);
+        CaptureTouch(e.TouchDevice);
+        e.Handled = true;
+    }
+
+    protected override void OnTouchMove(TouchEventArgs e)
+    {
+        base.OnTouchMove(e);
+        if (!_trailActive || IsInputLocked)
+            return;
+
+        ExtendTrail(e.GetTouchPoint(this).Position);
+    }
+
+    protected override void OnTouchUp(TouchEventArgs e)
+    {
+        base.OnTouchUp(e);
+        if (!_trailActive)
+            return;
+
+        ReleaseTouchCapture(e.TouchDevice);
+        SubmitTrail();
+        e.Handled = true;
+    }
+
+    private void StartTrail(TilePos cell)
+    {
+        ClearTrailHighlight();
+        _trail.Clear();
+        _trail.Add(cell);
+        _trailActive = true;
+        HighlightTrailCell(cell, on: true);
+    }
+
+    /// <summary>
+    /// Trail extension rule: the cell under the pointer joins when it is adjacent to
+    /// the trail's end (diagonals per <see cref="DiagonalStepsAllowed"/>) and not yet
+    /// visited; stepping back onto the previous cell pops the trail's tail instead.
+    /// </summary>
+    private void ExtendTrail(Point position)
+    {
+        if (CellFromPoint(position) is not { } cell || _trail.Count == 0)
+            return;
+
+        var last = _trail[^1];
+        if (cell == last)
+            return;
+
+        if (_trail.Count >= 2 && cell == _trail[^2])
+        {
+            // Backtrack: un-light the tail and step back onto it.
+            HighlightTrailCell(last, on: false);
+            _trail.RemoveAt(_trail.Count - 1);
+            return;
+        }
+
+        if (!IsStepAllowed(last, cell) || _trail.Contains(cell))
+            return;
+
+        _trail.Add(cell);
+        HighlightTrailCell(cell, on: true);
+    }
+
+    private void SubmitTrail()
+    {
+        _trailActive = false;
+        var path = _trail.ToList();
+        ClearTrailHighlight();
+        _trail.Clear();
+
+        if (path.Count > 0)
+            TrailSubmitted?.Invoke(this, new TrailSubmittedEventArgs(path));
+    }
+
+    private void HighlightTrailCell(TilePos cell, bool on)
+    {
+        if (TileAt(cell.Row, cell.Col) is { } view)
+            view.ApplySelected(on);
+    }
+
+    private void ClearTrailHighlight()
+    {
+        foreach (var cell in _trail)
+            HighlightTrailCell(cell, on: false);
+    }
+
+    private bool IsStepAllowed(TilePos from, TilePos to)
+    {
+        var dr = Math.Abs(from.Row - to.Row);
+        var dc = Math.Abs(from.Col - to.Col);
+        if (dr + dc == 0 || dr > 1 || dc > 1)
+            return false; // not an adjacent step
+        return DiagonalStepsAllowed || dr == 0 || dc == 0;
     }
 
     /// <summary>The cell under a canvas point, or null when outside the board / over an empty cell.</summary>
@@ -613,9 +743,6 @@ public sealed class BoardControl : Canvas
         return new TilePos(row, col);
     }
 
-    private static bool IsAdjacent(TilePos a, TilePos b) =>
-        Math.Abs(a.Row - b.Row) + Math.Abs(a.Col - b.Col) == 1;
-
     private static Brush Frozen(Brush brush)
     {
         brush.Freeze();
@@ -623,18 +750,11 @@ public sealed class BoardControl : Canvas
     }
 }
 
-/// <summary>Payload of <see cref="BoardControl.SwapRequested"/>: the two cells to swap.</summary>
-public sealed class SwapRequestedEventArgs : EventArgs
+/// <summary>Payload of <see cref="BoardControl.TrailSubmitted"/>: the traced cells, in trace order.</summary>
+public sealed class TrailSubmittedEventArgs : EventArgs
 {
-    public SwapRequestedEventArgs(TilePos a, TilePos b)
-    {
-        A = a;
-        B = b;
-    }
+    public TrailSubmittedEventArgs(IReadOnlyList<TilePos> path) => Path = path;
 
-    /// <summary>First swapped cell (the selection or the drag anchor).</summary>
-    public TilePos A { get; }
-
-    /// <summary>Second swapped cell (the click/drag target).</summary>
-    public TilePos B { get; }
+    /// <summary>The traced cells, in the order the player drew them.</summary>
+    public IReadOnlyList<TilePos> Path { get; }
 }

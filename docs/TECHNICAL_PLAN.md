@@ -34,27 +34,27 @@ A match-3 / word hybrid: an N×N grid of letters. Swap two adjacent (orthogonal)
 │  │  ├─ BoardGenerator.cs        # weighted-letter board generation + shuffle
 │  │  ├─ WordFinder.cs            # 1/2-segment path search using the trie
 │  │  ├─ GameEngine.cs            # orchestrates swap → find → remove → fall → age (TileMutated) → combo loop; emits event log
-│  │  └─ EngineEvents.cs          # immutable event records (SwapApplied/SwapReverted, WaveStarted, TilesRemoved/Fell/Spawned, TileMutated, MoveFinished)
+│  │  ├─ WordTrailEngine.cs       # word-trail branch: drag-traced words, bend-limited validation, solver hints
+│  │  └─ EngineEvents.cs          # immutable event records (SwapApplied/SwapReverted, WaveStarted, TilesRemoved/Fell/Spawned, TileMutated, WordApplied/WordRejected, MoveFinished)
 │  ├─ Tiara.App/                  # WPF UI
 │  │  ├─ MainWindow.xaml          # board canvas + toolbar (Restart, Shuffle, Settings)
-│  │  ├─ BoardControl.cs          # renders tiles, hosts the animation player
+│  │  ├─ BoardControl.cs          # renders tiles, hosts the animation player + the trail input
 │  │  ├─ TileView.cs              # visual tile, transform-based animation
 │  │  ├─ AnimationPlayer.cs       # plays engine events sequentially as animations
 │  │  ├─ SettingsWindow.xaml      # edits GameConfig (N, alphabet, min length, word-list file, timings)
 │  │  ├─ GameSetup.cs             # composition helper (config → trie → engine, per-file trie cache)
 │  │  └─ AppConfigLoader.cs       # default config from output dir + %AppData%/Tiara/config.json override
-│  ├─ Tiara.Mobile/                # Android frontend (Step 20) — MAUI, single TFM net8.0-android, C# UI (no XAML);
-│  │  │                            #   lives in its own Tiara.Mobile.sln, deliberately OUT of Tiara.sln so the main
-│  │  │                            #   solution keeps building on machines without the Android toolchain
-│  │  ├─ Game/                     # GamePage, BoardView, TileVisual, MobileAnimationPlayer, SettingsPage
-│  │  ├─ Services/                 # first-run asset bootstrap (APK assets → app data), MobileGameSetup (GameSetup twin),
-│  │  │                            #   thin config/score/ui-state stores (Tiara.App cannot be referenced: net8.0-windows)
-│  │  └─ Platforms/Android/        # MainActivity / MainApplication
 │  └─ Tiara.Tests/
 ├─ tools/
 │  └─ make-wordlist.ps1           # regenerates data/words-10k.txt from the two sources
 └─ Tiara.sln
 ```
+
+> **Branch note (`word-trail`)**: this branch plays a different game — `WordTrailEngine`
+> (drag-to-trace words, no swapping, no cascades, `MaxBends` 1/unlimited) drives the UI
+> instead of `GameEngine`; the Android frontend (`src/Tiara.Mobile`, in the sketch on
+> `main`) was removed here. The swap-mode engine and its tests remain in Tiara.Core,
+> untouched and green, so the branches can share history cleanly.
 
 ## Core design
 

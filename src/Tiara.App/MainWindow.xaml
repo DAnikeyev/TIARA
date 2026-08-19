@@ -166,7 +166,7 @@
             </StatusBarItem>
             <StatusBarItem DockPanel.Dock="Right">
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="R — New Board    S — Shuffle    H — Hint    click a playing move to skip it"
+                    <TextBlock Text="R — New Board    S — Shuffle    H — Hint    drag through letters to trace a word"
                                Foreground="#8B949E" FontSize="11" VerticalAlignment="Center" />
                     <!-- Step 13: shown only while a settings/restart composition runs
                          off-thread; the Game menu and the board are locked meanwhile. -->
@@ -174,7 +174,7 @@
                                Foreground="#E3B341" FontWeight="SemiBold" FontSize="11"
                                Margin="12,0,0,0" VerticalAlignment="Center"
                                Visibility="Collapsed" />
-                    <TextBlock x:Name="NoMovesHint" Text="No moves — press Shuffle"
+                    <TextBlock x:Name="NoMovesHint" Text="No words left — press Shuffle"
                                Foreground="#E3B341" FontWeight="SemiBold" FontSize="11"
                                Margin="12,0,0,0" VerticalAlignment="Center"
                                Visibility="Collapsed" />

@@ -12,6 +12,15 @@ public sealed record GameComposition(GameEngine Engine, DictionaryService Dictio
 }
 
 /// <summary>
+/// One composed word-trail game (branch <c>word-trail</c>): the trail engine plus its
+/// dictionary — the same three-slot shape as <see cref="GameComposition"/> so the
+/// window treats both identically wherever only the dictionary count matters.
+/// </summary>
+public sealed record TrailGameComposition(WordTrailEngine Engine, DictionaryService Dictionary, int WordCount)
+{
+}
+
+/// <summary>
 /// App-side composition: resolves the configured word list, builds (and caches per
 /// file, so switching settings back and forth never rebuilds a trie) the dictionary,
 /// and installs a fresh engine from a validated config. Used at startup, when
@@ -39,6 +48,23 @@ public static class GameSetup
         var rng = config.Seed is int seed ? new StandardRandom(seed) : new StandardRandom();
         var engine = new GameEngine(config, new WordFinder(dictionary.Trie), rng);
         return new GameComposition(engine, dictionary, dictionary.Count);
+    }
+
+    /// <summary>
+    /// Word-trail variant (branch <c>word-trail</c>): same resolution/caching/seeding
+    /// as <see cref="Compose"/>, but the engine is the drag-to-trace one and the board
+    /// generation retries against the trail solver instead of valid swaps.
+    /// </summary>
+    public static TrailGameComposition ComposeTrail(GameConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        var wordListPath = AppConfigLoader.ResolveWordListPath(config);
+        var dictionary = LoadDictionary(wordListPath);
+
+        var rng = config.Seed is int seed ? new StandardRandom(seed) : new StandardRandom();
+        var engine = new WordTrailEngine(config, dictionary.Trie, rng);
+        return new TrailGameComposition(engine, dictionary, dictionary.Count);
     }
 
     private static DictionaryService LoadDictionary(string resolvedPath)

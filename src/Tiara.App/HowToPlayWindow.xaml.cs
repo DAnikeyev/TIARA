@@ -15,21 +15,22 @@ public partial class HowToPlayWindow : Window
         InitializeComponent();
 
         RulesText.Text =
-            "Swap two orthogonally adjacent tiles — click one, then a neighbour, or simply drag.\n\n" +
-            $"A swap that completes a dictionary word of at least {minWordLength} letters along a " +
-            "straight or one-bend path through the two swapped tiles clears those tiles and scores; " +
-            "a swap that forms no word simply slides back.\n\n" +
-            "Cleared tiles fall down and new ones drop in from above. Words that the fall completes " +
-            "clear as well — every extra chain wave multiplies that wave's score (×2, ×3, …). " +
-            "Chains are capped at 10 combo waves.\n\n" +
-            "After every wave, one tile whose letter appears more than twice on the board mutates " +
-            "to a new letter — boards keep evolving.\n\n" +
-            "Several rules are toggleable in Settings: chain reactions (combos) can be switched off " +
-            "for single-wave moves, word paths can be restricted to straight lines only " +
-            "(no L-shaped bends), and diagonal lines can be disabled entirely " +
-            "(horizontal/vertical words only).\n\n" +
-            "Shortcuts: R deals a new board, S shuffles the letters. While a move is animating, " +
-            "a click anywhere skips to its end.";
+            "There is no swapping in this mode: press on a tile and DRAG through neighbouring " +
+            "tiles (sideways and diagonally) to trace a word, then release to submit. Traced tiles " +
+            "light up as you go; moving back onto the previous tile takes it back off the trail.\n\n" +
+            $"A trail counts when it spells a dictionary word of at least {minWordLength} letters " +
+            "and stays within the bend rule — Settings picks between one bend (classic L-shaped " +
+            "words) and unlimited bends (free-form snake trails). An invalid trail flashes red " +
+            "and nothing is lost.\n\n" +
+            "A valid word clears: its tiles disappear, everything above falls down, and fresh " +
+            "letters drop in from the top. There are no automatic chain reactions — words lying " +
+            "on the board are part of the puzzle for YOU to find.\n\n" +
+            "After every cleared word, one tile whose letter appears more than twice on the board " +
+            "mutates to a new letter — boards keep evolving.\n\n" +
+            "Settings can also disable diagonal steps (horizontal/vertical trails only) and tune " +
+            "the board size, alphabet and dictionary.\n\n" +
+            "Shortcuts: R deals a new board, S shuffles the letters, H flashes a hint word. " +
+            "While a move is animating, a tap anywhere skips to its end.";
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => DialogResult = true;

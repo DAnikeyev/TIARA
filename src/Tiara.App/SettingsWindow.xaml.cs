@@ -34,9 +34,13 @@ public partial class SettingsWindow : Window
         WordListBox.Text = current.WordListPath;
         SeedBox.Text = current.Seed?.ToString() ?? string.Empty;
         SpawnAttemptsBox.Text = current.SpawnAttempts.ToString();
-        MaxComboWavesBox.Text = current.MaxComboWaves.ToString();
-        AllowCombosBox.IsChecked = current.AllowCombos;
-        AllowBentPathsBox.IsChecked = current.AllowBentPaths;
+        BendsBox.ItemsSource = new[]
+        {
+            new BendsChoice(1, "One bend (L-shaped words)"),
+            new BendsChoice(null, "Unlimited (free-form trails)"),
+        };
+        BendsBox.DisplayMemberPath = nameof(BendsChoice.Label);
+        BendsBox.SelectedIndex = current.MaxBends is 1 ? 0 : 1;
         AllowDiagonalsBox.IsChecked = current.AllowDiagonals;
         SwapMsBox.Text = current.AnimationMs.Swap.ToString();
         RemoveMsBox.Text = current.AnimationMs.Remove.ToString();
@@ -129,8 +133,11 @@ public partial class SettingsWindow : Window
         if (!TryParseIntInRange(SpawnAttemptsBox, "Spawn attempts", 1, MaxSpawnAttempts, out var spawnAttempts, out error))
             return false;
 
-        if (!TryParseIntInRange(MaxComboWavesBox, "Max combo waves", 1, 1000, out var maxComboWaves, out error))
+        if (BendsBox.SelectedItem is not BendsChoice bends)
+        {
+            error = "Pick a path-bend rule.";
             return false;
+        }
 
         if (!TryParseIntInRange(SwapMsBox, "Swap animation", 0, MaxTimingMs, out var swapMs, out error))
             return false;
@@ -149,9 +156,7 @@ public partial class SettingsWindow : Window
             WordListPath = wordListPath,
             Seed = seed,
             SpawnAttempts = spawnAttempts,
-            MaxComboWaves = maxComboWaves,
-            AllowCombos = AllowCombosBox.IsChecked == true,
-            AllowBentPaths = AllowBentPathsBox.IsChecked == true,
+            MaxBends = bends.MaxBends,
             AllowDiagonals = AllowDiagonalsBox.IsChecked == true,
             AnimationMs = new AnimationTimings { Swap = swapMs, Remove = removeMs, Fall = fallMs, Spawn = spawnMs },
         };
@@ -192,3 +197,6 @@ public partial class SettingsWindow : Window
         return true;
     }
 }
+
+/// <summary>One entry of the path-bends selector: the bend limit (null = unlimited) and its label.</summary>
+public sealed record BendsChoice(int? MaxBends, string Label);

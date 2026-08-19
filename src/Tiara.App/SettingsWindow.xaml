@@ -65,11 +65,12 @@
             <TextBox x:Name="SpawnAttemptsBox" Grid.Row="5" Grid.Column="1" Width="70"
                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" />
 
-            <TextBlock Grid.Row="6" Grid.Column="0" Text="Max combo waves (1–1000):"
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="Path bends:"
                        VerticalAlignment="Center" Margin="0,4,8,4"
-                       ToolTip="How many chain waves beyond the first a cascade may play before the board settles — the guarantee that no cascade runs forever." />
-            <TextBox x:Name="MaxComboWavesBox" Grid.Row="6" Grid.Column="1" Width="70"
-                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4" />
+                       ToolTip="How many direction changes a traced word may contain. 'One bend' allows classic L-shaped words; 'Unlimited' allows free-form snake trails." />
+            <ComboBox x:Name="BendsBox" Grid.Row="6" Grid.Column="1" Width="140"
+                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4"
+                      ToolTip="One bend = L-shaped words; Unlimited = free-form trails." />
 
             <TextBlock Grid.Row="7" Grid.Column="0" Text="Animation (ms):"
                        VerticalAlignment="Center" Margin="0,4,8,4"
@@ -94,15 +95,9 @@
                 </StackPanel>
             </StackPanel>
 
-            <CheckBox x:Name="AllowCombosBox" Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3"
-                      Content="Allow combos (cascade chains)" Margin="0,8,0,0" VerticalAlignment="Center"
-                      ToolTip="Unchecked = each move resolves a single wave only: no chain reactions after falls and spawns, and words left on the board stay until a later swap clears them." />
-            <CheckBox x:Name="AllowBentPathsBox" Grid.Row="9" Grid.Column="0" Grid.ColumnSpan="3"
-                      Content="Allow bent (L-shaped) word paths" Margin="0,4,0,0" VerticalAlignment="Center"
-                      ToolTip="Unchecked = words count only along straight lines (horizontal, vertical, diagonal), never one-bend L-shapes." />
-            <CheckBox x:Name="AllowDiagonalsBox" Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="3"
-                      Content="Allow diagonal lines" Margin="0,4,0,0" VerticalAlignment="Center"
-                      ToolTip="Unchecked = words count only along horizontal and vertical lines (straight or bent); diagonal runs are ignored everywhere, including hints and dead-board detection." />
+            <CheckBox x:Name="AllowDiagonalsBox" Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3"
+                      Content="Allow diagonal steps" Margin="0,8,0,0" VerticalAlignment="Center"
+                      ToolTip="Unchecked = trails may only step horizontally and vertically; diagonal steps are rejected everywhere — tracing, hints and dead-board detection alike." />
         </Grid>
 
         <!-- Inline validation message; MinHeight keeps the layout stable when it appears. -->

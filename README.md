@@ -17,7 +17,15 @@ dotnet run --project src/Tiara.App  # launch the game
 dotnet test                         # run unit tests (Tiara.Tests, xUnit)
 ```
 
-The game model lives in `src/Tiara.Core` (UI-free, fully unit-testable), the WPF UI in `src/Tiara.App`, and the tests in `src/Tiara.Tests`. There is also an Android frontend in `src/Tiara.Mobile` — see [Play on Android from Windows](#play-on-android-from-windows).
+The game model lives in `src/Tiara.Core` (UI-free, fully unit-testable), the WPF UI in `src/Tiara.App`, and the tests in `src/Tiara.Tests`.
+
+> **This is the `word-trail` branch** — a different game on purpose: there is no
+> swapping. Press and **drag through neighbouring tiles (diagonals included) to trace
+> a word**, release to submit; valid trails clear, tiles fall, new ones drop in. The
+> bend rule (one bend vs unlimited) and diagonal steps are set in Settings, the hint
+> flashes a solved word, and invalid trails flash red and cost nothing. The Android
+> frontend exists only on `main` (it was removed here); everything else — settings
+> persistence, high score, logs, animations — is shared behavior.
 
 ## Build a Windows release
 
@@ -65,6 +73,9 @@ broken copy as `config.json.broken` (for inspection), logs a warning, and contin
 the shipped defaults. Your next Settings save writes a fresh `config.json`.
 
 ## Play on Android from Windows
+
+> **Not on this branch.** The Android frontend lives on `main`; the `word-trail` branch
+> removed it (`git rm -r src/Tiara.Mobile`). Check out `main` for the instructions below.
 
 `src/Tiara.Mobile` is a .NET MAUI app (single TFM `net8.0-android`, C# UI, no XAML) that
 plays the same game as the WPF app — it references **Tiara.Core unchanged** and

@@ -138,9 +138,9 @@ public partial class App : Application
 
         LogStartupDetails(config);
 
-        var composing = Task.Run(() => GameSetup.Compose(config));
+        var composing = Task.Run(() => GameSetup.ComposeTrail(config));
         LoadingWindow? loader = null;
-        GameComposition game;
+        TrailGameComposition game;
         try
         {
             // WhenAny: the loser (delay or compose) simply elapses unobserved —

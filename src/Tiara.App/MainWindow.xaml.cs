@@ -110,7 +110,7 @@ public partial class MainWindow : Window
     /// <summary>The window's logger (Step 16) — few, meaningful entries only.</summary>
     private static readonly Logger Log = LogManager.GetCurrentClassLogger();
 
-    private GameComposition _game;
+    private TrailGameComposition _game;
     private readonly ObservableCollection<WordEntry> _words = new();
     private bool _isProcessingMove;
 
@@ -186,17 +186,17 @@ public partial class MainWindow : Window
     /// <summary>The no-moves hint's resting brush (captured from XAML) — where the red flash returns to.</summary>
     private readonly Brush _noMovesRestingBrush;
 
-    private GameEngine Engine => _game.Engine;
+    private WordTrailEngine Engine => _game.Engine;
 
-    /// <summary>The window takes its fully composed game (built by <see cref="GameSetup"/> in App).</summary>
-    public MainWindow(GameComposition game)
+    /// <summary>The window takes its fully composed trail game (built by <see cref="GameSetup"/> in App).</summary>
+    public MainWindow(TrailGameComposition game)
     {
         InitializeComponent();
         _game = game ?? throw new ArgumentNullException(nameof(game));
         _noMovesRestingBrush = NoMovesHint.Foreground;
 
         WordsList.ItemsSource = _words;
-        Board.SwapRequested += OnSwapRequested;
+        Board.TrailSubmitted += OnTrailSubmitted;
         Board.Player.WordFormed += OnWordFormed;
         Board.Player.WaveChanged += OnWaveChanged;
         Board.Player.MoveCompleted += OnMoveCompleted;
@@ -312,17 +312,19 @@ public partial class MainWindow : Window
         _boundsFrozen = true;
     }
 
-    private void OnSwapRequested(object? sender, SwapRequestedEventArgs e) =>
-        RequestSwap((e.A.Row, e.A.Col), (e.B.Row, e.B.Col));
+    private void OnTrailSubmitted(object? sender, TrailSubmittedEventArgs e) =>
+        SubmitTrail(e.Path);
 
     /// <summary>
-    /// Plays one player swap through the real move pipeline — the board's
-    /// <see cref="BoardControl.SwapRequested"/> entry point routes here, and the
-    /// headless harness calls it directly to drive a swap without synthesizing
-    /// mouse input (same <see cref="RunMove"/> call either way).
+    /// Plays one submitted trail through the real move pipeline — the board's
+    /// <see cref="BoardControl.TrailSubmitted"/> entry point routes here, and a
+    /// harness can call it directly with a path instead of synthesizing pointer
+    /// input (same <see cref="RunMove"/> call either way).
     /// </summary>
-    public void RequestSwap((int Row, int Col) a, (int Row, int Col) b) =>
-        RunMove(() => Engine.TrySwap(a, b), countsAsPlayerSwap: true);
+    public void SubmitTrail(IReadOnlyList<TilePos> path) =>
+        RunMove(
+            () => Engine.TryWord(path.Select(p => (p.Row, p.Col)).ToList()),
+            countsAsPlayerSwap: true);
 
     private void OnRestartClick(object sender, RoutedEventArgs e) => RestartRound();
 
@@ -406,7 +408,7 @@ public partial class MainWindow : Window
         BeginComposeUi();
         try
         {
-            var composed = await Task.Run(() => GameSetup.Compose(config)); // resumes on the UI thread
+            var composed = await Task.Run(() => GameSetup.ComposeTrail(config)); // resumes on the UI thread
             if (persist)
                 ConfigStore.Save(config, AppConfigLoader.UserConfigPath);
             ApplyComposition(composed); // always a fresh round — no confirmation (prototype)
@@ -568,26 +570,26 @@ public partial class MainWindow : Window
         });
 
     /// <summary>
-    /// The Hint command (Step 12, Game menu / H): pure advice. On a live board the
-    /// engine's <see cref="GameEngine.FindAnyValidSwap"/> pair pulses on the board
-    /// (<see cref="BoardControl.ShowHintPulse"/>) — board, score and move counter
-    /// never change; on a dead board the status bar's no-moves hint flashes red
-    /// (<see cref="FlashNoMovesHintAsync"/>). Ignored while a move is playing (the
-    /// input lock), so a hint can never interleave with move animations.
+    /// The Hint command (Game menu / H), trail edition: pure advice. On a live board
+    /// the engine's solver (<see cref="WordTrailEngine.FindAnyWord"/>) returns a
+    /// traceable word and its path pulses on the board — board, score and move
+    /// counter never change; on a dead board the status bar's no-words hint flashes
+    /// red (<see cref="FlashNoMovesHintAsync"/>). Ignored while a move is playing
+    /// (the input lock), so a hint can never interleave with move animations.
     /// </summary>
     public void ShowHint()
     {
         if (_isProcessingMove || Board.IsInputLocked)
             return;
 
-        if (Engine.FindAnyValidSwap() is not { } swap)
+        if (Engine.FindAnyWord() is not { } word)
         {
             Log.Debug("hint requested on a dead board");
             _ = FlashNoMovesHintAsync();
             return;
         }
 
-        _ = Board.ShowHintPulse(swap.A, swap.B);
+        _ = Board.ShowHintPathPulse(word.Path);
     }
 
     /// <summary>
@@ -617,11 +619,12 @@ public partial class MainWindow : Window
     /// and re-title the window to the new dictionary size. The window itself is
     /// re-fitted by the caller once the composing chrome is gone.
     /// </summary>
-    private void ApplyComposition(GameComposition game)
+    private void ApplyComposition(TrailGameComposition game)
     {
         Board.Player.Cancel();
         _game = game;
         Board.Player.Timings = Engine.Config.AnimationMs;
+        Board.DiagonalStepsAllowed = Engine.Config.AllowDiagonals;
         ResetRoundUi();
         UpdateWordsPanelHeight();
         Title = $"TIARA — {game.WordCount:N0} words";
@@ -707,11 +710,11 @@ public partial class MainWindow : Window
     public GameConfig EffectiveConfig => Engine.Config;
 
     /// <summary>
-    /// A currently valid swap on the live board, or null on a dead board — the
-    /// engine's own answer (read-only diagnostic; the headless harness drives real
-    /// moves through <see cref="RequestSwap"/> without duplicating the search).
+    /// The solver's hint word for the live board, or null on a dead board (read-only
+    /// diagnostic; harnesses drive real moves through <see cref="SubmitTrail"/>
+    /// without duplicating the search).
     /// </summary>
-    public ((int Row, int Col) A, (int Row, int Col) B)? FindValidSwap() => Engine.FindAnyValidSwap();
+    public WordTrailEngine.TrailWord? FindHintWord() => Engine.FindAnyWord();
 
     /// <summary>Successful player swaps this round (read-only diagnostic).</summary>
     public int MoveCount => _moveCount;
@@ -825,18 +828,19 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Shows or hides the status bar's "no moves" hint per <see cref="GameEngine.HasAnyValidSwap"/>,
-    /// and (Step 14) gives a dead board its moment: the round-over banner with the
-    /// closing summary, once per dead episode (see <see cref="_roundOverShown"/>).
-    /// Fired after every finished move and every round reset — including a board
-    /// born dead (generation retry exhausted), whose banner reports an empty round.
-    /// A live board re-arms the latch, and any wholesale re-render
-    /// (<see cref="ResetRoundUi"/> → <see cref="BoardControl.RenderBoard"/>) sweeps
-    /// the banner — the "dismissed by restart/shuffle" contract.
+    /// Shows or hides the status bar's "no words left" hint per
+    /// <see cref="WordTrailEngine.HasAnyWord"/>, and gives a dead board its moment:
+    /// the round-over banner with the closing summary, once per dead episode (see
+    /// <see cref="_roundOverShown"/>). Fired after every finished move and every
+    /// round reset — including a board born dead (generation retry exhausted), whose
+    /// banner reports an empty round. A live board re-arms the latch, and any
+    /// wholesale re-render (<see cref="ResetRoundUi"/> →
+    /// <see cref="BoardControl.RenderBoard"/>) sweeps the banner — the "dismissed by
+    /// restart/shuffle" contract.
     /// </summary>
     private void UpdateNoMovesHint()
     {
-        if (Engine.HasAnyValidSwap())
+        if (Engine.HasAnyWord())
         {
             NoMovesHint.Visibility = Visibility.Collapsed;
             _roundOverShown = false; // a live board may die again later — that earns a new banner
@@ -848,8 +852,8 @@ public partial class MainWindow : Window
             return;
 
         _roundOverShown = true;
-        Log.Debug("no moves left — round over at score {0} ({1} words)", Engine.Score, _roundWordCount);
-        Board.ShowRoundOverBanner("No moves left — round over.", RoundSummary());
+        Log.Debug("no words left — round over at score {0} ({1} words)", Engine.Score, _roundWordCount);
+        Board.ShowRoundOverBanner("No words left — round over.", RoundSummary());
     }
 
     /// <summary>
