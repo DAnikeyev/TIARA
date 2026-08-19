@@ -30,6 +30,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 22 | `22-GAME-DESIGN-RESEARCH.md` | Game-design suggestions file (list-only) | ✅ done | see entry |
 | 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off, bent vs straight paths | ✅ done | `660e7dd` |
 | 24 | — (direct change) | Flat-vowel default alphabet + allow-diagonals toggle; first push; win-x64 release | ✅ done | `e0c41af` |
+| 25 | `25-WORD-TRAIL-MODE.md` | Branch `word-trail`: drag-to-trace game, mobile removed, bends setting | ✅ done (branch) | see entry |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -241,3 +242,37 @@ Planned in `plan/20-MOBILE-ANDROID.md` … `plan/22-GAME-DESIGN-RESEARCH.md` (co
 - Parameter matrix measured via a temporary harness (deleted after; 54 cells × 20 seeded boards × 10 moves): the shipped default (31k dict, 8×8, min 5, flat-vowel) validated — 0 dead boards, ~47 valid swaps at birth, 5.7 words/move, combo ×2.9; Scrabble-frequency letters beat both alternatives at min 5 (56 vs 46 swaps) — the top tuning candidate; vowel-heavy consistently starves boards; 10k + min5 borders on dead (up to 20% on 5×5); min ≤ 3 cascades to the cap on every move.
 - No gameplay/UI code changed (`git diff` docs+plan only); `dotnet test` still 139/139.
 - Notes: subagent infrastructure was flaky this evening (usage-limit kill, then a 10-minute-inactivity death mid-step-21) — steps 21–22 were completed directly by the orchestrator on top of the dead agent's sound unfinished work.
+
+## Branch `word-trail` — Step 25: drag-to-trace game mode
+
+Created per the user's request: a separate branch where the rules and interaction are
+different (plan: `plan/25-WORD-TRAIL-MODE.md`). **`main` stays the swap game** — note
+that GitHub now protects `main` (GH013 on direct pushes; steps 21–22 therefore rode
+this branch up — merge via PR when ready).
+
+- `trail 01` — `src/Tiara.Mobile` deleted (branch scope; instructions kept on main).
+- `trail 02` — `WordTrailEngine` (Core): submit-a-path `TryWord` with full rule validation
+  (distinct cells, 8-adjacent steps or orthogonal-only per `AllowDiagonals`, trie word,
+  min length, bends within the new `GameConfig.MaxBends` — 1 = classic L, null =
+  unlimited); valid → WordApplied → remove → fall → spawn → one aging mutation →
+  MoveFinished, score += word length, **no cascades** (words never auto-clear);
+  invalid → `WordRejected`, board untouched. `FindAnyWord()` solver (row-major
+  Boggle-style DFS, revisit-free, trie-pruned, honors bends/diagonals) powers hints and
+  generation retry. New events `WordApplied`/`WordRejected`. 13 tests → **152/152**.
+- `trail 03` — WPF: `BoardControl` input replaced by trail tracing (press-drag-release
+  with backtrack, mouse + explicit touch handlers — no double-firing, capture-loss
+  treated as release), trail highlighting reuses the selected state;
+  `AnimationPlayer` plays `WordRejected` as a red flash (skip-safe) and passes
+  `WordApplied` through to the removal wave; `MainWindow` drives `WordTrailEngine`
+  (`ComposeTrail` in `GameSetup`, `TrailGameComposition`), hint flashes the solver's
+  whole path (`ShowHintPathPulse`), no-words hint/round-over banner via `HasAnyWord`;
+  Settings remade — bends selector (One bend / Unlimited) replaces the combos/bent
+  checkboxes, diagonals checkbox kept, combo-waves field removed; How-to-Play and the
+  footer cheatsheet rewritten; README/TECHNICAL_PLAN carry branch notes.
+- **Verification**: build 0 errors; `dotnet test` → 152/152; temp headless harness
+  (deleted after; AppData moved aside and restored) — **17/17**: solver-driven valid
+  submissions through the real window pipeline converge to a twin engine's board
+  (id/row/col/letter) after every word, invalid trail never scores, six words played,
+  New Board resets, shuffle completes. Launch smoke test: the branch app runs with the
+  user's real config (5×5, 31,139 words). Two harness-side false alarms fixed during
+  bring-up (a "garbage" path that spelled a real word; a score read mid-count-up).
