@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Step 20: single TFM, Android only (no iOS/Windows targets) — the whole point
+         is a phone APK; a second frontend would drag every other toolchain in.
+         Built with the .NET 8 SDK + the maui-android workload (pinned by global.json
+         in this directory; the .NET 10 CLI cannot build net8.0-android anymore —
+         see the "Play on Android from Windows" section of the repo README). -->
+    <TargetFramework>net8.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <ApplicationId>com.tiara.mobile</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <LangVersion>12</LangVersion>
+    <!-- An arm64-only APK for typical phones (~half the size of the universal one):
+         set here (NOT via a global -p:RuntimeIdentifiers=…, which would also flow
+         into the referenced plain-net8.0 Tiara.Core and break its build) behind the
+         custom Abi switch — `dotnet build -c Release -p:Abi=arm64`. -->
+    <RuntimeIdentifiers Condition="'$(Abi)' == 'arm64'">android-arm64</RuntimeIdentifiers>
+    <!-- Deliberately NOT part of Tiara.sln (it has its own Tiara.Mobile.sln): the
+         main solution must keep building on machines without the Android toolchain.
+         Build from this directory: dotnet build -c Release (see docs/ANDROID.md). -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The game model is consumed unchanged; Tiara.App (WPF/net8.0-windows) is
+         deliberately NOT referenced — its stores are re-implemented thinly here. -->
+    <ProjectReference Include="..\Tiara.Core\Tiara.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- MAUI pinned via NuGet (the maui-android workload supplies the build SDK). -->
+    <PackageReference Include="Microsoft.Maui.Controls" Version="8.0.100" />
+    <PackageReference Include="Microsoft.Maui.Controls.Compatibility" Version="8.0.100" />
+  </ItemGroup>
+
+  <!-- Building from the repo root picks the .NET 10 CLI (SDK selection follows the
+       working directory, not the project's global.json), and .NET 10 hard-pins the
+       out-of-support net8.0-android TFM to platform 21 — which has no reference
+       assemblies and cannot compile. Fail fast with instructions instead. -->
+  <Target Name="GuardAgainstDotNetTenCli"
+          BeforeTargets="_CheckForEolWorkloads;_CheckForInvalidTargetPlatformVersion"
+          Condition="'$(NETCoreSdkVersion)' != '' and !$(NETCoreSdkVersion.StartsWith('8.'))">
+    <Error Text="Tiara.Mobile must be built with the .NET 8 SDK (this build used $(NETCoreSdkVersion): .NET 10+ hard-pins the out-of-support net8.0-android TFM to platform 21, which has no reference assemblies). Build it from its own directory so its global.json pins the 8.0.3xx band: cd src\Tiara.Mobile then dotnet build -c Release (see 'Play on Android from Windows' in the README)." />
+  </Target>
+
+  <!-- The repo's data/ folder ships inside the APK as MAUI assets (flat names —
+       Android assets are simplest without subfolders). First run copies them into
+       the app data directory (see Services/MobileAssetBootstrap.cs); from then on
+       ConfigStore/DictionaryService/GameEngine read them like on the desktop. -->
+  <ItemGroup>
+    <MauiAsset Include="..\..\data\words-game.txt" LogicalName="words-game.txt" />
+    <MauiAsset Include="..\..\data\words-10k.txt" LogicalName="words-10k.txt" />
+    <MauiAsset Include="..\..\data\words-full.txt" LogicalName="words-full.txt" />
+    <MauiAsset Include="..\..\data\gameconfig.default.json" LogicalName="gameconfig.default.json" />
+  </ItemGroup>
+
+</Project>

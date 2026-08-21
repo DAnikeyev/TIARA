@@ -32,6 +32,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 24 | — (direct change) | Flat-vowel default alphabet + allow-diagonals toggle; first push; win-x64 release | ✅ done | `e0c41af` |
 | 25 | `25-WORD-TRAIL-MODE.md` | Branch `word-trail`: drag-to-trace game, mobile removed, bends setting | ✅ done (branch) | see entry |
 | 26 | `26-SMART-DROP-LUCK.md` | Branch `word-trail`: luck-biased smart drop, letter bag, smart reroll, 72k dictionary | ✅ done (branch) | see entry |
+| 27 | `27-ANDROID-VIEW-DOCS.md` | Branch `word-trail`: Android view for trail+smart drop, docs structure, AGENTS.md, Android release | ✅ done (branch) | see entry |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -322,3 +323,31 @@ this branch up — merge via PR when ready).
   (a shared per-trie instance leaked anti-repeat memory between games and broke seeded
   reproducibility), and candidates dedupe by word (wildcard-rich boards otherwise flood
   the budget with path-duplicates of one word, killing softmax variety).
+
+### Step 27 — Android view + documentation structure (branch `word-trail`)
+- `src/Tiara.Mobile` restored from `main` and re-targeted at the trail game:
+  `MobileGameSetup` composes a `WordTrailEngine` (smart drop included — luck and the
+  bottom-row reroll work on mobile exactly as on the desktop, because both live in
+  Core); `BoardView` input re-made as press-drag-release trail tracing with the WPF
+  twin's 45°-sector aiming (0.6-cell gate, √2−1 ratio, backtrack); board-level
+  `PointerGestureRecognizer` with input-transparent tiles; `MobileAnimationPlayer`
+  plays `WordApplied`/`WordRejected` (new `TileVisual.RejectPulse` red flash);
+  `GamePage` carries the live smart-drop row (LUCK slider → `Engine.Luck`, "Boost"
+  checkbox → `Engine.MutationMode`), trail hint/dead-board logic and the per-round
+  words list; `SettingsPage`/`HowToPlayPage` carry the trail fields (bends, diagonals,
+  luck, mutation mode).
+- New csproj `Abi` switch: `-p:Abi=arm64` builds the half-size phone APK locally —
+  a global `-p:RuntimeIdentifiers=android-arm64` flows into the referenced
+  plain-net8.0 Tiara.Core and breaks its build (MSB3030), so the switch sets it
+  csproj-side only.
+- Documentation system: `docs/README.md` (the index + update-triggers + rules),
+  `docs/ANDROID.md` (prerequisites/build/install/release/signing), 
+  `docs/MAINTAINING-VIEWS.md` (engine=truth/views=players contract, per-change-type
+  checklists, intentional twin divergences), `AGENTS.md` at the repo root (agent
+  working rules incl. mandatory doc maintenance: index-first, one-home-per-fact,
+  append-only PROGRESS, plan files are pre-implementation briefs), README restructured
+  as the entry point with trail-era checklists.
+- Verification: `dotnet build Tiara.sln` clean; `dotnet test` 174/174; Android Release
+  builds green via SDK 8.0.314 MSBuild for universal (~55 MB) and arm64 (~22 MB);
+  release packaged into `release/Tiara-android/` (git-ignored) with
+  `release/Android-INSTALL.md` end-user instructions.
