@@ -85,9 +85,10 @@ public class DictionaryServiceTests : IDisposable
 
     /// <summary>
     /// The Step 19 game-grade contract for the shipped default dictionary
-    /// (<c>data/words-game.txt</c>): game-sized (≥ 25k words, target 30k–60k),
-    /// loaded word-for-word (every committed line is a distinct valid word), with
-    /// the popular keepers in and the proper names out.
+    /// (<c>data/words-game.txt</c>), as raised by Step 26: the en_full frequency
+    /// source grows the list to 60k–100k words, still loaded word-for-word (every
+    /// committed line is a distinct valid word), with the popular keepers in and
+    /// the proper names out.
     /// </summary>
     [Fact]
     public void Load_CommittedGameList_MatchesFileAndGameGradeContract()
@@ -97,7 +98,7 @@ public class DictionaryServiceTests : IDisposable
         var service = new DictionaryService(path);
 
         var lines = File.ReadLines(path).Select(l => l.Trim()).ToList();
-        Assert.InRange(service.Count, 25_000, 60_000);
+        Assert.InRange(service.Count, 60_000, 100_000);
         Assert.Equal(lines.Count, service.Count);             // every line loads, none dedupe away
         Assert.Equal(lines.ToHashSet(), service.Words.ToHashSet());
 

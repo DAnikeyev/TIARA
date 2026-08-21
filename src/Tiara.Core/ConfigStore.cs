@@ -14,6 +14,7 @@ public static class ConfigStore
         PropertyNameCaseInsensitive = true, // tolerate hand-edited files using PascalCase
         WriteIndented = true,
         AllowTrailingCommas = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
     /// <summary>

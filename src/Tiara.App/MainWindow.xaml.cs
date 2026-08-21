@@ -625,10 +625,48 @@ public partial class MainWindow : Window
         _game = game;
         Board.Player.Timings = Engine.Config.AnimationMs;
         Board.DiagonalStepsAllowed = Engine.Config.AllowDiagonals;
+        SyncSmartDropControls();
         ResetRoundUi();
         UpdateWordsPanelHeight();
         Title = $"TIARA — {game.WordCount:N0} words";
         AppliedCompositions++;
+    }
+
+    /// <summary>
+    /// Step 26: the luck slider writes the engine's live
+    /// <see cref="WordTrailEngine.Luck"/> between moves — the falling letters' bias
+    /// changes mid-game, no restart needed. The value text tracks the thumb.
+    /// </summary>
+    private void OnLuckChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_game is null)
+            return; // the XAML's initial Value fires before the first composition lands
+
+        var luck = Math.Clamp(e.NewValue, 0, 1);
+        Engine.Luck = luck;
+        LuckValueText.Text = luck.ToString("0.00");
+    }
+
+    /// <summary>
+    /// Step 26: the bottom-row boost toggle switches the engine's live
+    /// <see cref="WordTrailEngine.MutationMode"/> between the smart reroll and none —
+    /// independent of luck, so players who want drop-only bias can turn it off.
+    /// </summary>
+    private void OnSmartRerollToggled(object sender, RoutedEventArgs e)
+    {
+        if (_game is null)
+            return;
+
+        Engine.MutationMode = SmartRerollCheckBox.IsChecked == true
+            ? MutationMode.SmartBottomRow
+            : MutationMode.None;
+    }
+
+    /// <summary>Points the smart-drop controls at the freshly composed engine (the saved config carries both values).</summary>
+    private void SyncSmartDropControls()
+    {
+        LuckSlider.Value = Engine.Luck;
+        SmartRerollCheckBox.IsChecked = Engine.MutationMode == MutationMode.SmartBottomRow;
     }
 
     /// <summary>

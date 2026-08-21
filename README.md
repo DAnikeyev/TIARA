@@ -26,6 +26,14 @@ The game model lives in `src/Tiara.Core` (UI-free, fully unit-testable), the WPF
 > flashes a solved word, and invalid trails flash red and cost nothing. The Android
 > frontend exists only on `main` (it was removed here); everything else — settings
 > persistence, high score, logs, animations — is shared behavior.
+>
+> **Smart drop (Step 26):** the falling letters are planned, not just rolled — a
+> luck-biased planner refills the board towards many long, findable, winding words
+> (6+ letters routinely, even on 4×4). The **Luck slider** in the main window blends
+> live between honest random (0) and maximal bias (1); the **Bottom-row boost**
+> toggle switches the once-per-move mutation to a smart reroll that builds words.
+> Rare letters (Q/J/Z/X) are ~0.2 % of draws, and the dictionary carries 72k common
+> words. How it works, with research and benchmarks: `docs/SMART-DROP.md`.
 
 ## Build a Windows release
 

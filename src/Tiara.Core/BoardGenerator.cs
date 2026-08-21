@@ -35,6 +35,38 @@ public sealed class BoardGenerator
     }
 
     /// <summary>
+    /// The luck-biased variant (Step 26): letters come from the smart-drop planner's
+    /// seeded layout (template words laid along rule-legal paths, n-gram filler
+    /// elsewhere) instead of the plain weighted roll. The id contract is identical to
+    /// <see cref="Generate"/> — row-major 0..N²-1 — so both engines treat the two
+    /// generators interchangeably. Path rules are the caller's game rules, so seeded
+    /// words are findable under the mode being played.
+    /// </summary>
+    public Board GenerateSeeded(
+        GameConfig cfg, IRandom rng, SmartDropPlanner planner, double luck,
+        bool allowDiagonals, int? maxBends)
+    {
+        ArgumentNullException.ThrowIfNull(cfg);
+        ArgumentNullException.ThrowIfNull(rng);
+        ArgumentNullException.ThrowIfNull(planner);
+        cfg.Validate();
+
+        var ctx = new DropContext(rng, luck, cfg.MinWordLength, allowDiagonals, maxBends, new LetterBag(cfg.Letters));
+        var letters = planner.PlanBoardLetters(cfg.BoardSize, ctx);
+
+        var board = new Board(cfg.BoardSize);
+        var id = 0;
+        for (var row = 0; row < board.Size; row++)
+        {
+            for (var col = 0; col < board.Size; col++)
+                board[row, col] = new Tile(id++, letters[row, col]);
+        }
+
+        board.NextTileId = id;
+        return board;
+    }
+
+    /// <summary>
     /// Reassigns the letters of all non-empty cells randomly (Fisher–Yates over the
     /// current letter list), keeping every tile's id and position and the board's
     /// letter multiset; empty cells stay empty. Used by the UI Shuffle button.

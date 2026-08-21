@@ -25,10 +25,13 @@ public partial class HowToPlayWindow : Window
             "A valid word clears: its tiles disappear, everything above falls down, and fresh " +
             "letters drop in from the top. There are no automatic chain reactions — words lying " +
             "on the board are part of the puzzle for YOU to find.\n\n" +
-            "After every cleared word, one tile whose letter appears more than twice on the board " +
-            "mutates to a new letter — boards keep evolving.\n\n" +
+            "After every cleared word, one tile may change its letter — with the Bottom-row " +
+            "boost on, a bottom-row tile rerolls to a letter chosen to build good words.\n\n" +
+            "The LUCK slider (top of the window) steers the falling letters: at 0 they are " +
+            "honest random draws, at 1 the game quietly biases refills towards long, findable " +
+            "words. It works live — drag it mid-game.\n\n" +
             "Settings can also disable diagonal steps (horizontal/vertical trails only) and tune " +
-            "the board size, alphabet and dictionary.\n\n" +
+            "the board size, alphabet, luck, mutation rule and dictionary.\n\n" +
             "Shortcuts: R deals a new board, S shuffles the letters, H flashes a hint word. " +
             "While a move is animating, a tap anywhere skips to its end.";
     }

@@ -25,11 +25,15 @@ public sealed class WordTrailEngine
 
     private readonly BoardGenerator _generator = new();
     private readonly Trie _trie;
+    private readonly SmartDropPlanner _planner;
+    private readonly LetterBag _bag;
 
     /// <summary>
     /// Creates a trail engine and installs its first board, generated with the same
     /// solvability retry as the swap engine but against the trail solver: the first
-    /// board already contains at least one traceable word.
+    /// board already contains at least one traceable word. Luck &gt; 0 seeds the board
+    /// through the smart-drop planner (template words + n-gram filler) before the
+    /// solvability retry.
     /// </summary>
     public WordTrailEngine(GameConfig config, Trie trie, IRandom rng, Board? initialBoard = null)
     {
@@ -37,6 +41,10 @@ public sealed class WordTrailEngine
         Config.Validate();
         _trie = trie ?? throw new ArgumentNullException(nameof(trie));
         Rng = rng ?? throw new ArgumentNullException(nameof(rng));
+        _planner = new SmartDropPlanner(trie);
+        _bag = new LetterBag(config.Letters);
+        Luck = Math.Clamp(config.Luck, 0, 1);
+        MutationMode = config.MutationMode;
 
         if (initialBoard is null)
         {
@@ -64,6 +72,21 @@ public sealed class WordTrailEngine
 
     /// <summary>The random source for spawn letters, aging and (re)generation.</summary>
     public IRandom Rng { get; }
+
+    /// <summary>
+    /// The live smart-drop luck (Step 26), seeded from <see cref="GameConfig.Luck"/> and
+    /// freely adjustable mid-game (the UI slider writes it between moves; no restart,
+    /// no recomposition). 0 = honest bag random (the engine's legacy spawn path,
+    /// bit-identical for a seed), 1 = maximal bias towards long findable words.
+    /// </summary>
+    public double Luck { get; set; }
+
+    /// <summary>
+    /// The live aging-mutation rule (Step 26), seeded from
+    /// <see cref="GameConfig.MutationMode"/>: none / classic random / smart bottom-row
+    /// reroll. Independent of <see cref="Luck"/> — the two biases stack.
+    /// </summary>
+    public MutationMode MutationMode { get; set; }
 
     /// <summary>Cumulative score (one point per cleared letter); reset by <see cref="Restart"/>.</summary>
     public int Score { get; private set; }
@@ -107,6 +130,7 @@ public sealed class WordTrailEngine
                 events.Add(mutation);
 
             Score += word!.Length;
+            _planner.NoteWordPlayed(word);
             events.Add(new MoveFinished(new MoveResult(Success: true, WordsFormed: 1, ComboDepth: 0, Score)));
         }
         else
@@ -321,27 +345,77 @@ public sealed class WordTrailEngine
         return new TilesFell(moves);
     }
 
-    /// <summary>Fills each column's top gaps with fresh weighted letters; ids from <see cref="Board.NextTileId"/>.</summary>
+    /// <summary>
+    /// Fills each column's top gaps with fresh letters; ids from <see cref="Board.NextTileId"/>.
+    /// Luck 0 keeps the legacy weighted roll (identical rng consumption); luck &gt; 0
+    /// asks the smart-drop planner for every hole's letter (templates + n-gram filler,
+    /// docs/SMART-DROP.md) and installs its plan in the same column-major order.
+    /// </summary>
     private TilesSpawned SpawnTiles()
     {
         var spawned = new List<SpawnedTile>();
         var letters = Config.Letters;
 
-        for (var col = 0; col < Board.Size; col++)
+        if (Luck <= 0)
         {
-            for (var row = 0; row < Board.Size && Board[row, col] is null; row++)
+            for (var col = 0; col < Board.Size; col++)
             {
-                var tile = new Tile(Board.NextTileId++, letters[Rng.Next(letters.Length)]);
-                Board[row, col] = tile;
-                spawned.Add(new SpawnedTile(tile.Id, tile.Letter, Row: row, Col: col));
+                for (var row = 0; row < Board.Size && Board[row, col] is null; row++)
+                {
+                    var tile = new Tile(Board.NextTileId++, letters[Rng.Next(letters.Length)]);
+                    Board[row, col] = tile;
+                    spawned.Add(new SpawnedTile(tile.Id, tile.Letter, Row: row, Col: col));
+                }
             }
+
+            return new TilesSpawned(spawned);
+        }
+
+        var ctx = new DropContext(Rng, Luck, Config.MinWordLength, Config.AllowDiagonals, Config.MaxBends, _bag);
+        foreach (var planned in _planner.PlanSpawn(Board, ctx))
+        {
+            var tile = new Tile(Board.NextTileId++, planned.Letter);
+            Board[planned.Row, planned.Col] = tile;
+            spawned.Add(new SpawnedTile(tile.Id, tile.Letter, Row: planned.Row, Col: planned.Col));
         }
 
         return new TilesSpawned(spawned);
     }
 
-    /// <summary>One aging mutation per cleared word — the swap engine's Step-18 logic, copied.</summary>
-    private TileMutated? MutateTile()
+    /// <summary>
+    /// One aging mutation per cleared word, dispatched by the live
+    /// <see cref="MutationMode"/> (Step 26): none → no event; random → the classic
+    /// Step-18 rule (a random tile of a random over-frequent letter takes a random
+    /// letter); smartBottomRow → one bottom-row tile rerolls to a letter chosen to
+    /// create good words (net of what the change breaks). All draws come from
+    /// <see cref="Rng"/>, so a seeded game ages deterministically.
+    /// </summary>
+    private TileMutated? MutateTile() => MutationMode switch
+    {
+        MutationMode.None => null,
+        MutationMode.SmartBottomRow => SmartRerollBottomRow(),
+        _ => RandomAgingMutation(),
+    };
+
+    /// <summary>
+    /// The smart bottom-row reroll: asks the planner for (cell, letter), then
+    /// re-letters that tile in place — same id, same cell, exactly like the classic
+    /// mutation, so the UI reuses the same event and animation.
+    /// </summary>
+    private TileMutated? SmartRerollBottomRow()
+    {
+        var ctx = new DropContext(Rng, Luck, Config.MinWordLength, Config.AllowDiagonals, Config.MaxBends, _bag);
+        if (_planner.PlanBottomRowReroll(Board, ctx) is not { } reroll)
+            return null;
+
+        var agedTile = Board[reroll.Row, reroll.Col]!;
+        var mutated = new Tile(agedTile.Id, reroll.Letter);
+        Board[reroll.Row, reroll.Col] = mutated;
+        return new TileMutated(mutated.Id, agedTile.Letter, reroll.Letter, new TilePos(reroll.Row, reroll.Col));
+    }
+
+    /// <summary>The classic Step-18 random aging — the mutation the game shipped before smart drop.</summary>
+    private TileMutated? RandomAgingMutation()
     {
         var carriersByLetter = new Dictionary<char, List<(int Row, int Col)>>();
         foreach (var (row, col, tile) in Board.Cells)
@@ -404,21 +478,31 @@ public sealed class WordTrailEngine
         return new TileMutated(mutated.Id, agedTile.Letter, newLetter, new TilePos(mutRow, mutCol));
     }
 
-    /// <summary>Generates boards until one has a traceable word (bounded by <see cref="GameConfig.SpawnAttempts"/>).</summary>
+    /// <summary>
+    /// Generates boards until one has a traceable word (bounded by
+    /// <see cref="GameConfig.SpawnAttempts"/>). Luck &gt; 0 draws each candidate from
+    /// the smart-drop seeded generator (template words + n-gram filler), which makes
+    /// the first attempt almost always solvable — and interesting.
+    /// </summary>
     private Board GenerateBoard(out int attemptsUsed)
     {
         var attempts = Math.Max(1, Config.SpawnAttempts);
-        var board = _generator.Generate(Config, Rng);
+        var board = NewBoard();
         attemptsUsed = 1;
 
         while (attemptsUsed < attempts && !HasAnyWord(board))
         {
-            board = _generator.Generate(Config, Rng);
+            board = NewBoard();
             attemptsUsed++;
         }
 
         return board;
     }
+
+    private Board NewBoard() =>
+        Luck <= 0
+            ? _generator.Generate(Config, Rng)
+            : _generator.GenerateSeeded(Config, Rng, _planner, Luck, Config.AllowDiagonals, Config.MaxBends);
 
     /// <summary>Board-parameterized solver check for candidate boards not yet installed.</summary>
     private bool HasAnyWord(Board board)

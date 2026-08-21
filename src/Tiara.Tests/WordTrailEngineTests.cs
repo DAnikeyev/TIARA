@@ -23,6 +23,8 @@ public class WordTrailEngineTests
         return board;
     }
 
+    // Luck 0 + classic random mutation: these tests script the legacy spawn/mutation
+    // mechanics (Step 26 made smart drop + smart reroll the defaults instead).
     private static GameConfig TrailConfig(Board board, int? maxBends = null, bool allowDiagonals = true) =>
         new()
         {
@@ -32,6 +34,8 @@ public class WordTrailEngineTests
             MaxBends = maxBends,
             AllowDiagonals = allowDiagonals,
             Seed = 1,
+            Luck = 0,
+            MutationMode = MutationMode.Random,
         };
 
     private static (int Row, int Col)[] Path(params (int Row, int Col)[] cells) => cells;

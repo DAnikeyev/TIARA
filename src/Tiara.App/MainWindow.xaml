@@ -139,6 +139,24 @@
                 <MenuItem Header="About…" Click="OnAboutClick" />
             </MenuItem>
         </Menu>
+        <!-- Step 26: the live smart-drop controls. Both write engine properties
+             between moves — no restart, no recomposition. Luck 0 = honest random
+             letters, 1 = maximal bias towards long findable words (docs/SMART-DROP.md);
+             the toggle turns the bottom-row reroll mutation on/off independently. -->
+        <Border DockPanel.Dock="Top" Background="#161B22" Padding="10,5,10,5">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Luck:" VerticalAlignment="Center" />
+                <Slider x:Name="LuckSlider" Width="170" Minimum="0" Maximum="1" Value="0.5"
+                        SmallChange="0.05" LargeChange="0.1" TickFrequency="0.25"
+                        IsMoveToPointEnabled="True" VerticalAlignment="Center"
+                        Margin="8,0,6,0" ValueChanged="OnLuckChanged" />
+                <TextBlock x:Name="LuckValueText" Text="0.50" FontWeight="Bold" MinWidth="34"
+                           VerticalAlignment="Center" />
+                <CheckBox x:Name="SmartRerollCheckBox" Content="Bottom-row boost" Margin="28,0,0,0"
+                          VerticalAlignment="Center" Foreground="#C9D1D9"
+                          Checked="OnSmartRerollToggled" Unchecked="OnSmartRerollToggled" />
+            </StackPanel>
+        </Border>
         <!-- Status bar (one bar total): score / combo / words / moves / best score on
              the left (Best is the all-time record and survives round resets), the
              keyboard cheatsheet and the dead-board hint (hidden while a valid swap

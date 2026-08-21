@@ -41,6 +41,20 @@ public partial class SettingsWindow : Window
         };
         BendsBox.DisplayMemberPath = nameof(BendsChoice.Label);
         BendsBox.SelectedIndex = current.MaxBends is 1 ? 0 : 1;
+        LuckBox.Text = current.Luck.ToString("0.##");
+        MutationBox.ItemsSource = new[]
+        {
+            new MutationChoice(MutationMode.SmartBottomRow, "Smart bottom-row reroll"),
+            new MutationChoice(MutationMode.Random, "Random (classic aging)"),
+            new MutationChoice(MutationMode.None, "None"),
+        };
+        MutationBox.DisplayMemberPath = nameof(MutationChoice.Label);
+        MutationBox.SelectedIndex = current.MutationMode switch
+        {
+            MutationMode.Random => 1,
+            MutationMode.None => 2,
+            _ => 0,
+        };
         AllowDiagonalsBox.IsChecked = current.AllowDiagonals;
         SwapMsBox.Text = current.AnimationMs.Swap.ToString();
         RemoveMsBox.Text = current.AnimationMs.Remove.ToString();
@@ -139,6 +153,20 @@ public partial class SettingsWindow : Window
             return false;
         }
 
+        var luckText = LuckBox.Text.Trim();
+        if (!double.TryParse(luckText, System.Globalization.CultureInfo.InvariantCulture, out var luck)
+            || luck < 0 || luck > 1)
+        {
+            error = $"Luck must be a number between 0 and 1, but was '{luckText}'.";
+            return false;
+        }
+
+        if (MutationBox.SelectedItem is not MutationChoice mutation)
+        {
+            error = "Pick an aging-mutation rule.";
+            return false;
+        }
+
         if (!TryParseIntInRange(SwapMsBox, "Swap animation", 0, MaxTimingMs, out var swapMs, out error))
             return false;
         if (!TryParseIntInRange(RemoveMsBox, "Remove animation", 0, MaxTimingMs, out var removeMs, out error))
@@ -157,6 +185,8 @@ public partial class SettingsWindow : Window
             Seed = seed,
             SpawnAttempts = spawnAttempts,
             MaxBends = bends.MaxBends,
+            Luck = luck,
+            MutationMode = mutation.Mode,
             AllowDiagonals = AllowDiagonalsBox.IsChecked == true,
             AnimationMs = new AnimationTimings { Swap = swapMs, Remove = removeMs, Fall = fallMs, Spawn = spawnMs },
         };
@@ -200,3 +230,6 @@ public partial class SettingsWindow : Window
 
 /// <summary>One entry of the path-bends selector: the bend limit (null = unlimited) and its label.</summary>
 public sealed record BendsChoice(int? MaxBends, string Label);
+
+/// <summary>One entry of the aging-mutation selector (Step 26).</summary>
+public sealed record MutationChoice(MutationMode Mode, string Label);

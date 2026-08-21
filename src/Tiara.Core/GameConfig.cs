@@ -1,6 +1,23 @@
 namespace Tiara.Core;
 
 /// <summary>
+/// How the per-move "aging" mutation behaves (Step 26). The classic rule was a random
+/// over-frequent letter mutating to a random letter; the redesigned default rerolls
+/// one bottom-row tile to a letter the smart-drop heuristic likes.
+/// </summary>
+public enum MutationMode
+{
+    /// <summary>No tile ever mutates.</summary>
+    None,
+
+    /// <summary>The classic Step-18 rule: a random tile of a random over-frequent letter takes a random letter.</summary>
+    Random,
+
+    /// <summary>Smart bottom-row reroll: one bottom-row tile changes to a letter chosen to create good words.</summary>
+    SmartBottomRow,
+}
+
+/// <summary>
 /// Game configuration edited by the Settings window and persisted as JSON
 /// (camelCase, see <c>data/gameconfig.default.json</c> for the shipped shape).
 /// </summary>
@@ -11,10 +28,12 @@ public sealed record GameConfig
 
     /// <summary>
     /// Weighted alphabet: letter frequency on the board is proportional to repetition
-    /// count. Default is the full alphabet with extra vowels (flatter distribution,
-    /// Step 24) — previously the weighted top-15 string "EEEEAAAIIOTNNSSRR".
+    /// count. Default since Step 26 is the remade smart-drop bag
+    /// (<see cref="LetterBag.DefaultLetters"/>): English frequencies ×5, vowels ≈40 %,
+    /// and the stalling rare letters (Q/J/Z/X) damped to one slot each — see
+    /// docs/SMART-DROP.md §3.
     /// </summary>
-    public string Letters { get; init; } = "EAUIOERTYUIOPASDFGHKLCBNM";
+    public string Letters { get; init; } = LetterBag.DefaultLetters;
 
     /// <summary>Minimum length for a swap to count as a word. Must be in [3, BoardSize*2].</summary>
     public int MinWordLength { get; init; } = 5;
@@ -31,6 +50,24 @@ public sealed record GameConfig
 
     /// <summary>Board-generation retries until a board with at least one valid swap is found.</summary>
     public int SpawnAttempts { get; init; } = 60;
+
+    /// <summary>
+    /// The starting luck for the smart drop (Step 26): 0 = honest random letters,
+    /// 1 = maximal bias towards long, findable words. Engines expose it as a live
+    /// property (<see cref="GameEngine.Luck"/> / <see cref="WordTrailEngine.Luck"/>)
+    /// so the in-game slider adjusts it without restarting; this value seeds it.
+    /// Must be in [0, 1]. See docs/SMART-DROP.md.
+    /// </summary>
+    public double Luck { get; init; } = 0.5;
+
+    /// <summary>
+    /// The per-move aging mutation's rule (Step 26). Default
+    /// <see cref="Tiara.Core.MutationMode.SmartBottomRow"/>: one bottom-row tile rerolls
+    /// to a letter chosen to create good words. Also live on the engines, and
+    /// independent of <see cref="Luck"/> (the two biases stack — players who want
+    /// drops-only set this to <see cref="Tiara.Core.MutationMode.None"/>).
+    /// </summary>
+    public MutationMode MutationMode { get; init; } = MutationMode.SmartBottomRow;
 
     /// <summary>
     /// How many combo waves (cascade waves beyond the first) a single move may play
@@ -84,7 +121,7 @@ public sealed record GameConfig
     /// Throws <see cref="ConfigException"/> with a clear message when any rule is violated:
     /// BoardSize in [3, 20]; Letters non-empty and containing only A–Z
     /// (after upper-case normalization); MinWordLength in [3, BoardSize*2];
-    /// MaxComboWaves in [1, 1000].
+    /// MaxComboWaves in [1, 1000]; Luck in [0, 1].
     /// </summary>
     public void Validate()
     {
@@ -108,6 +145,9 @@ public sealed record GameConfig
         if (MaxComboWaves < 1 || MaxComboWaves > 1000)
             throw new ConfigException(
                 $"MaxComboWaves must be between 1 and 1000, but was {MaxComboWaves}.");
+
+        if (Luck < 0 || Luck > 1)
+            throw new ConfigException($"Luck must be between 0 and 1, but was {Luck}.");
     }
 }
 

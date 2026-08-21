@@ -25,8 +25,18 @@ public class GameEngineTests
 
     private static WordFinder Finder(params string[] words) => new(Trie.Build(words));
 
+    // Luck 0 + classic random mutation: these tests script the legacy spawn/mutation
+    // mechanics (Step 26 made smart drop + smart reroll the defaults instead).
     private static GameConfig Config(string letters, int spawnAttempts = 60) =>
-        GameConfig.Default with { BoardSize = 5, Letters = letters, MinWordLength = 5, SpawnAttempts = spawnAttempts };
+        GameConfig.Default with
+        {
+            BoardSize = 5,
+            Letters = letters,
+            MinWordLength = 5,
+            SpawnAttempts = spawnAttempts,
+            Luck = 0,
+            MutationMode = MutationMode.Random,
+        };
 
     /// <summary>
     /// Deterministic IRandom: yields the given values in order, then repeats the
@@ -341,6 +351,8 @@ public class GameEngineTests
                 Letters = "Q",
                 MinWordLength = 5,
                 MaxComboWaves = 1,
+                Luck = 0,
+                MutationMode = MutationMode.Random,
             },
             Finder("crane"),
             new StandardRandom(1),
@@ -931,7 +943,7 @@ public class GameEngineTests
         List<string> PlaySession()
         {
             var engine = new GameEngine(
-                GameConfig.Default with { Seed = 20260818 },
+                GameConfig.Default with { Seed = 20260818, Luck = 0, MutationMode = MutationMode.Random },
                 new WordFinder(trie),
                 new StandardRandom(20260818));
             var logs = new List<string>();
@@ -994,6 +1006,8 @@ public class GameEngineTests
                 Letters = "QS",
                 MinWordLength = 5,
                 MaxComboWaves = 1,
+                Luck = 0,
+                MutationMode = MutationMode.Random,
             },
             Finder("crane", "tools"),
             new SequenceRandom(0, 0, 0, 0, 0, 0, 18, 1),
@@ -1049,7 +1063,7 @@ public class GameEngineTests
         var stopwatch = Stopwatch.StartNew();
         for (var boardIndex = 0; boardIndex < 200; boardIndex++)
         {
-            var cfg = GameConfig.Default with { Seed = boardIndex };
+            var cfg = GameConfig.Default with { Seed = boardIndex, Luck = 0, MutationMode = MutationMode.Random };
             var engine = new GameEngine(cfg, finder, new StandardRandom(boardIndex));
             var pick = new StandardRandom(boardIndex * 31 + 7);
 

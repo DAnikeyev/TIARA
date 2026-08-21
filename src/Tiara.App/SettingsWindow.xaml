@@ -72,10 +72,24 @@
                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4"
                       ToolTip="One bend = L-shaped words; Unlimited = free-form trails." />
 
-            <TextBlock Grid.Row="7" Grid.Column="0" Text="Animation (ms):"
+            <TextBlock Grid.Row="7" Grid.Column="0" Text="Luck (0–1):"
+                       VerticalAlignment="Center" Margin="0,4,8,4"
+                       ToolTip="Starting smart-drop luck: 0 = honest random letters, 1 = maximal bias towards long findable words. Adjustable live with the in-game slider." />
+            <TextBox x:Name="LuckBox" Grid.Row="7" Grid.Column="1" Width="70"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4"
+                     ToolTip="Starting smart-drop luck: 0 = honest random letters, 1 = maximal bias towards long findable words." />
+
+            <TextBlock Grid.Row="8" Grid.Column="0" Text="Aging mutation:"
+                       VerticalAlignment="Center" Margin="0,4,8,4"
+                       ToolTip="What the once-per-move mutation does: smart bottom-row reroll (a letter chosen to create good words), the classic random re-lettering, or nothing." />
+            <ComboBox x:Name="MutationBox" Grid.Row="8" Grid.Column="1" Width="180"
+                      HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,4,8,4"
+                      ToolTip="Smart bottom-row = reroll one bottom-row letter towards good words; Random = the classic aging; None = no mutation." />
+
+            <TextBlock Grid.Row="9" Grid.Column="0" Text="Animation (ms):"
                        VerticalAlignment="Center" Margin="0,4,8,4"
                        ToolTip="Effect durations: swap slide, removal fade, falls, spawn drop-ins." />
-            <StackPanel Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal"
+            <StackPanel Grid.Row="9" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal"
                         VerticalAlignment="Center">
                 <StackPanel Margin="0,4,10,4">
                     <TextBlock Text="Swap" Foreground="#666666" FontSize="11" Margin="0,0,0,1" />
@@ -95,7 +109,7 @@
                 </StackPanel>
             </StackPanel>
 
-            <CheckBox x:Name="AllowDiagonalsBox" Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3"
+            <CheckBox x:Name="AllowDiagonalsBox" Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="3"
                       Content="Allow diagonal steps" Margin="0,8,0,0" VerticalAlignment="Center"
                       ToolTip="Unchecked = trails may only step horizontally and vertically; diagonal steps are rejected everywhere — tracing, hints and dead-board detection alike." />
         </Grid>

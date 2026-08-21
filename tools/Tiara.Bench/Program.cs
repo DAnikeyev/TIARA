@@ -44,6 +44,8 @@ internal static class Program
             BenchTrySwapCascade();
         if (Matches(filter, "hint"))
             BenchFindAnyValidSwap();
+        if (Matches(filter, "smartdrop"))
+            BenchSmartDrop();
 
         if (Matches(filter, "tileat") || Matches(filter, "render") || Matches(filter, "anim"))
             RunWpfBenches(filter);
@@ -245,6 +247,172 @@ internal static class Program
         }
 
         Console.WriteLine($"  {Stats.Describe(times)} per call");
+    }
+
+    // ---- Smart drop planner (Step 26) ---------------------------------------------
+
+    /// <summary>
+    /// The smart-drop budgets from docs/SMART-DROP.md §8: a 7×7 refill at the
+    /// 6-letter benchmark must stay ≤ 100 ms, hunting 15-letter words ≤ 1 s; the
+    /// 4×4 case reports quality (longest word after a luck-1 refill, plus how often
+    /// the refill hosts a 6+ word) next to its time.
+    /// </summary>
+    private static void BenchSmartDrop()
+    {
+        Header("SmartDropPlanner (game dict)");
+        var trie = new DictionaryService(Path.Combine(RepoRoot, "data", "words-game.txt")).Trie;
+        var planner = new SmartDropPlanner(trie);
+        _observed += trie.Count;
+
+        BenchSpawnCase(planner, trie, size: 7, maxWordLength: 6, runs: 30, expectMs: 100, label: "7x7, 6-letter benchmark");
+        BenchSpawnCase(planner, trie, size: 7, maxWordLength: 15, runs: 20, expectMs: 1000, label: "7x7, 15-letter hunt");
+        BenchSpawnCase(planner, trie, size: 4, maxWordLength: 15, runs: 40, expectMs: 1000, label: "4x4, 15-letter hunt");
+        BenchSeeding(planner, trie);
+    }
+
+    private static void BenchSpawnCase(
+        SmartDropPlanner planner, Trie trie, int size, int maxWordLength, int runs, double expectMs, string label)
+    {
+        var bag = new LetterBag(GameConfig.Default.Letters);
+        var times = new List<double>(runs);
+        var longest = 0;
+        var sixPlus = 0;
+        var seed = Seed;
+
+        for (var i = 0; i < runs + 3; i++) // 3 warmups
+        {
+            var board = PunchBenchHoles(size, bag, seed++);
+            var ctx = new DropContext(new StandardRandom(seed++), 1.0, 5, true, null, bag, maxWordLength);
+            var sw = Stopwatch.StartNew();
+            var plan = planner.PlanSpawn(board, ctx);
+            sw.Stop();
+
+            var id = board.NextTileId;
+            foreach (var planned in plan)
+                board[planned.Row, planned.Col] = new Tile(id++, planned.Letter);
+
+            var quality = LongestWordOn(board, trie);
+            if (i >= 3)
+            {
+                times.Add(sw.Elapsed.TotalMilliseconds);
+                longest = Math.Max(longest, quality);
+                if (quality >= 6)
+                    sixPlus++;
+            }
+        }
+
+        Console.WriteLine(
+            $"  {label,-26} {Stats.Describe(times)}  | longest {longest}, 6+ in {sixPlus}/{runs} refills (budget {expectMs:F0} ms)");
+    }
+
+    private static void BenchSeeding(SmartDropPlanner planner, Trie trie)
+    {
+        var bag = new LetterBag(GameConfig.Default.Letters);
+        var times = new List<double>();
+        var longest = 0;
+
+        for (var i = 0; i < 12 + 2; i++) // 2 warmups
+        {
+            var ctx = new DropContext(new StandardRandom(Seed + i), 1.0, 5, true, null, bag);
+            var sw = Stopwatch.StartNew();
+            var grid = planner.PlanBoardLetters(8, ctx);
+            sw.Stop();
+
+            var board = new Board(8);
+            var id = 0;
+            for (var row = 0; row < 8; row++)
+            {
+                for (var col = 0; col < 8; col++)
+                    board[row, col] = new Tile(id++, grid[row, col]);
+            }
+
+            board.NextTileId = id;
+            if (i >= 2)
+            {
+                times.Add(sw.Elapsed.TotalMilliseconds);
+                longest = Math.Max(longest, LongestWordOn(board, trie));
+            }
+        }
+
+        Console.WriteLine($"  8x8 seeding, luck 1          {Stats.Describe(times)}  | longest {longest}");
+    }
+
+    /// <summary>A realistic mid-game shape: 8 holes punched as column-top clusters on a bag-filled board.</summary>
+    private static Board PunchBenchHoles(int size, LetterBag bag, int seed)
+    {
+        var rng = new StandardRandom(seed);
+        var board = new Board(size);
+        var id = 0;
+        for (var row = 0; row < size; row++)
+        {
+            for (var col = 0; col < size; col++)
+                board[row, col] = new Tile(id++, bag.Draw(rng));
+        }
+
+        board.NextTileId = id;
+        foreach (var (col, depth) in new[] { (size / 2, 3), (size / 2 + 1, 2), (size / 2 + 2, 2), (size / 2 + 3, 1) })
+        {
+            for (var row = 0; row < Math.Min(depth, size); row++)
+                board[row, Math.Min(col, size - 1)] = null;
+        }
+
+        return board;
+    }
+
+    /// <summary>Longest trail-rule word on the board — the bench's quality oracle.</summary>
+    private static int LongestWordOn(Board board, Trie trie)
+    {
+        var best = 0;
+        var visited = new bool[board.Size, board.Size];
+        var letters = new char[board.Size * board.Size];
+
+        for (var row = 0; row < board.Size; row++)
+        {
+            for (var col = 0; col < board.Size; col++)
+            {
+                if (board[row, col] is not { } tile || !trie.TryWalk(trie.Root, tile.Letter, out var start))
+                    continue;
+
+                visited[row, col] = true;
+                letters[0] = char.ToLowerInvariant(tile.Letter);
+                best = Math.Max(best, Solve(board, trie, row, col, start!, 1, letters, visited));
+                visited[row, col] = false;
+            }
+        }
+
+        _observed += best;
+        return best;
+    }
+
+    private static int Solve(
+        Board board, Trie trie, int row, int col, TrieNode node, int depth, char[] letters, bool[,] visited)
+    {
+        var best = node.IsWord && depth >= 5 ? depth : 0;
+        if (depth >= trie.MaxDepth)
+            return best;
+
+        for (var dr = -1; dr <= 1; dr++)
+        {
+            for (var dc = -1; dc <= 1; dc++)
+            {
+                if (dr == 0 && dc == 0)
+                    continue;
+
+                var (r, c) = (row + dr, col + dc);
+                if (r < 0 || r >= board.Size || c < 0 || c >= board.Size || visited[r, c])
+                    continue;
+
+                if (board[r, c] is not { } tile || !trie.TryWalk(node, tile.Letter, out var next))
+                    continue;
+
+                visited[r, c] = true;
+                letters[depth] = char.ToLowerInvariant(tile.Letter);
+                best = Math.Max(best, Solve(board, trie, r, c, next!, depth + 1, letters, visited));
+                visited[r, c] = false;
+            }
+        }
+
+        return best;
     }
 
     // ---- WPF benches ----------------------------------------------------------------

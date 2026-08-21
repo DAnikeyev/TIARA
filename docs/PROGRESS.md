@@ -31,6 +31,7 @@ then verified (checkpoint commands re-run by the orchestrator) and logged here.
 | 23 | `23-GAMEPLAY-TOGGLES.md` | Settings checkmarks: combos on/off, bent vs straight paths | ✅ done | `660e7dd` |
 | 24 | — (direct change) | Flat-vowel default alphabet + allow-diagonals toggle; first push; win-x64 release | ✅ done | `e0c41af` |
 | 25 | `25-WORD-TRAIL-MODE.md` | Branch `word-trail`: drag-to-trace game, mobile removed, bends setting | ✅ done (branch) | see entry |
+| 26 | `26-SMART-DROP-LUCK.md` | Branch `word-trail`: luck-biased smart drop, letter bag, smart reroll, 72k dictionary | ✅ done (branch) | see entry |
 
 Legend: ⬜ pending · 🔄 in progress · ✅ done (checkpoint verified) · ⚠️ done with notes
 
@@ -290,3 +291,34 @@ this branch up — merge via PR when ready).
   backtrack/visited rules are unchanged; `IsStepAllowed` (adjacency now guaranteed by
   construction) and the dead swap-era `_dragAnchor` field were removed. Build 0
   errors/warnings; `dotnet test` → 152/152.
+
+### Step 26 — smart drop & luck (branch `word-trail`)
+- The falling letters are planned, not just rolled: `SmartDropPlanner` (one per engine) runs a
+  wildcard trie-DFS where refill holes branch over allowed dictionary letters — finding every
+  word the refill could complete or substitute into — scores candidates
+  (`len^2.6 · popularity · newness · anti-repeat penalty`) and soft-max samples at a
+  luck temperature; leftover holes are filled by a popularity-weighted n-gram model so
+  non-template letters look like language without repeating words. Starting boards are
+  seeded word-first (`round(0.6·N·luck)` bag-spellable words on rule-legal winding paths).
+  Luck lives on the engines (`GameEngine.Luck` / `WordTrailEngine.Luck`) and the main
+  window's slider writes it live — no restart; luck 0 keeps the exact legacy spawn path
+  (bit-identical replays). Docs: `docs/SMART-DROP.md` (research summary incl. Boggle
+  hill-climbing, Scrabble-style letter distribution, match-3 luck-perception findings).
+- The aging mutation is redesigned and optional (`mutationMode`): `smartBottomRow`
+  (default) rerolls one bottom-row tile to the letter maximizing created-minus-broken
+  words through it (n-gram fallback when nothing is creatable); `random` keeps the classic
+  Step-18 rule; `none` disables. Independent of luck — the toggle in the main window
+  exists precisely because the two biases stack.
+- Letter bag remade (`LetterBag`, default letters string): English frequencies ×5,
+  ≈40 % vowels, Q/J/Z/X at one slot of 467 (~0.2 % each) — rare spice, never column killers.
+- Dictionary raised to 72,303 frequency-ranked words (`en_full` ∩ hunspell-expanded
+  lowercase stems — names structurally out, profanity blocklist in; `make-wordlist.ps1 -TopWords`),
+  feeding the planner's popularity weighting and n-gram model. Release `data/` synced.
+- Bench (`smartdrop` group, 72k dict, luck 1): 7×7 six-letter benchmark median 7.1 ms /
+  max 12.9 ms (budget 100 ms, 6+ word in 30/30 refills); 15-letter hunt max 19.1 ms
+  (budget 1 s); 4×4 refills host 6+ words 40/40 (longest 9); 8×8 seeding placed a
+  16-letter word. Dictionary build 152 ms one-time (async startup absorbs it).
+- Tests: 174/174 (22 new). Two instructive fixes en route: engines own their planner
+  (a shared per-trie instance leaked anti-repeat memory between games and broke seeded
+  reproducibility), and candidates dedupe by word (wildcard-rich boards otherwise flood
+  the budget with path-duplicates of one word, killing softmax variety).

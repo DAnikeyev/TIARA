@@ -37,6 +37,8 @@ namespace Tiara.Core;
 public sealed class GameEngine
 {
     private readonly BoardGenerator _generator = new();
+    private readonly SmartDropPlanner _planner;
+    private readonly LetterBag _bag;
 
     /// <summary>
     /// Creates an engine and installs its first board. With <paramref name="initialBoard"/>
@@ -51,6 +53,10 @@ public sealed class GameEngine
         Config.Validate();
         Finder = finder ?? throw new ArgumentNullException(nameof(finder));
         Rng = rng ?? throw new ArgumentNullException(nameof(rng));
+        _planner = new SmartDropPlanner(finder.Trie);
+        _bag = new LetterBag(config.Letters);
+        Luck = Math.Clamp(config.Luck, 0, 1);
+        MutationMode = config.MutationMode;
 
         if (initialBoard is null)
         {
@@ -81,6 +87,21 @@ public sealed class GameEngine
 
     /// <summary>The random source for spawn letters and board (re)generation; keep it seeded for reproducible games.</summary>
     public IRandom Rng { get; }
+
+    /// <summary>
+    /// The live smart-drop luck (Step 26), seeded from <see cref="GameConfig.Luck"/> and
+    /// freely adjustable mid-game (the UI slider writes it between moves; no restart,
+    /// no recomposition). 0 = honest bag random (the engine's legacy spawn path,
+    /// bit-identical for a seed), 1 = maximal bias towards long findable words.
+    /// </summary>
+    public double Luck { get; set; }
+
+    /// <summary>
+    /// The live aging-mutation rule (Step 26), seeded from
+    /// <see cref="GameConfig.MutationMode"/>: none / classic random / smart bottom-row
+    /// reroll. Independent of <see cref="Luck"/> — the two biases stack.
+    /// </summary>
+    public MutationMode MutationMode { get; set; }
 
     /// <summary>Cumulative score over all moves and shuffle auto-clears; reset by <see cref="Restart"/>.</summary>
     public int Score { get; private set; }
@@ -252,6 +273,8 @@ public sealed class GameEngine
             wordsFormed += words.Count;
             events.Add(new WaveStarted(wave));
             Score += words.Sum(w => w.Word.Length) * (1 + wave);
+            foreach (var found in words)
+                _planner.NoteWordPlayed(found.Word);
 
             events.Add(RemoveWords(words));
             var fell = ApplyGravity();
@@ -353,29 +376,48 @@ public sealed class GameEngine
 
     /// <summary>
     /// Fills each column's top gaps with fresh tiles (ids from <see cref="Board.NextTileId"/>,
-    /// letters drawn from <see cref="GameConfig.Letters"/>), column 0 → N-1, top → bottom.
-    /// Must run after <see cref="ApplyGravity"/> (nulls are then exactly the top gaps).
+    /// column 0 → N-1, top → bottom). Luck 0 keeps the legacy weighted roll (identical
+    /// rng consumption); luck &gt; 0 asks the smart-drop planner for every hole's letter
+    /// (templates + n-gram filler, docs/SMART-DROP.md) and installs its plan in the
+    /// same column-major order. Must run after <see cref="ApplyGravity"/>.
     /// </summary>
     private TilesSpawned SpawnTiles()
     {
         var spawned = new List<SpawnedTile>();
         var letters = Config.Letters;
 
-        for (var col = 0; col < Board.Size; col++)
+        if (Luck <= 0)
         {
-            for (var row = 0; row < Board.Size && Board[row, col] is null; row++)
+            for (var col = 0; col < Board.Size; col++)
             {
-                var tile = new Tile(Board.NextTileId++, letters[Rng.Next(letters.Length)]);
-                Board[row, col] = tile;
-                spawned.Add(new SpawnedTile(tile.Id, tile.Letter, Row: row, Col: col));
+                for (var row = 0; row < Board.Size && Board[row, col] is null; row++)
+                {
+                    var tile = new Tile(Board.NextTileId++, letters[Rng.Next(letters.Length)]);
+                    Board[row, col] = tile;
+                    spawned.Add(new SpawnedTile(tile.Id, tile.Letter, Row: row, Col: col));
+                }
             }
+
+            return new TilesSpawned(spawned);
+        }
+
+        // The swap mode's path rules: 1-bend L paths when AllowBentPaths, straight only
+        // otherwise (MaxBends itself is the trail mode's knob and is inert here).
+        var ctx = new DropContext(
+            Rng, Luck, Config.MinWordLength, Config.AllowDiagonals,
+            Config.AllowBentPaths ? 1 : 0, _bag);
+        foreach (var planned in _planner.PlanSpawn(Board, ctx))
+        {
+            var tile = new Tile(Board.NextTileId++, planned.Letter);
+            Board[planned.Row, planned.Col] = tile;
+            spawned.Add(new SpawnedTile(tile.Id, tile.Letter, Row: planned.Row, Col: planned.Col));
         }
 
         return new TilesSpawned(spawned);
     }
 
     /// <summary>
-    /// Redraw cap for <see cref="MutateTile"/>'s new letter: a fair source needs a
+    /// Redraw cap for the random aging mutation's new letter: a fair source needs a
     /// handful of draws to leave the old letter behind, while the cap plus the
     /// deterministic fallback below keep a scripted or degenerate <see cref="IRandom"/>
     /// (one that keeps answering with the old letter) from spinning forever.
@@ -383,7 +425,40 @@ public sealed class GameEngine
     private const int MutationRedraws = 16;
 
     /// <summary>
-    /// Step 18's board aging, run after every wave's spawn: one letter occurring
+    /// The wave's aging mutation, dispatched by the live <see cref="MutationMode"/>
+    /// (Step 26): none → no event; random → the classic Step-18 rule (one tile of a
+    /// random over-frequent letter takes a random letter); smartBottomRow → one
+    /// bottom-row tile rerolls to a letter chosen to create good words. See
+    /// <see cref="RandomAgingMutation"/> for the classic rule's details.
+    /// </summary>
+    private TileMutated? MutateTile() => MutationMode switch
+    {
+        MutationMode.None => null,
+        MutationMode.SmartBottomRow => SmartRerollBottomRow(),
+        _ => RandomAgingMutation(),
+    };
+
+    /// <summary>
+    /// The smart bottom-row reroll: asks the planner for (cell, letter), then
+    /// re-letters that tile in place — same id, same cell, exactly like the classic
+    /// mutation, so the UI reuses the same event and animation.
+    /// </summary>
+    private TileMutated? SmartRerollBottomRow()
+    {
+        var ctx = new DropContext(
+            Rng, Luck, Config.MinWordLength, Config.AllowDiagonals,
+            Config.AllowBentPaths ? 1 : 0, _bag);
+        if (_planner.PlanBottomRowReroll(Board, ctx) is not { } reroll)
+            return null;
+
+        var agedTile = Board[reroll.Row, reroll.Col]!;
+        var mutated = new Tile(agedTile.Id, reroll.Letter);
+        Board[reroll.Row, reroll.Col] = mutated;
+        return new TileMutated(mutated.Id, agedTile.Letter, reroll.Letter, new TilePos(reroll.Row, reroll.Col));
+    }
+
+    /// <summary>
+    /// Step 18's classic board aging, run after every wave's spawn: one letter occurring
     /// more than twice on the board is picked at random, then one of its tiles, and
     /// that tile changes to a different random letter of
     /// <see cref="GameConfig.Letters"/> — keeping its id and cell, exactly like a
@@ -392,7 +467,7 @@ public sealed class GameEngine
     /// alphabet never mutates) — either way the move simply continues. All draws
     /// come from the engine's <see cref="Rng"/>, so a seeded game ages deterministically.
     /// </summary>
-    private TileMutated? MutateTile()
+    private TileMutated? RandomAgingMutation()
     {
         // Letter occurrences, each letter's tiles collected in row-major order.
         var carriersByLetter = new Dictionary<char, List<(int Row, int Col)>>();
@@ -466,23 +541,31 @@ public sealed class GameEngine
     /// <summary>
     /// Generates boards until one has a valid swap, at most
     /// <see cref="GameConfig.SpawnAttempts"/> attempts (always at least one, even for
-    /// a budget of 0 or less — the engine needs a board). Reports the number of
-    /// attempts used; on exhaustion the last board is returned as-is.
+    /// a budget of 0 or less — the engine needs a board). Luck &gt; 0 draws each
+    /// candidate from the smart-drop seeded generator, so the first board is biased
+    /// towards findable words too. Reports the number of attempts used; on exhaustion
+    /// the last board is returned as-is.
     /// </summary>
     private Board GenerateBoard(out int attemptsUsed)
     {
         var attempts = Math.Max(1, Config.SpawnAttempts);
-        var board = _generator.Generate(Config, Rng);
+        var board = NewBoard();
         attemptsUsed = 1;
 
         while (attemptsUsed < attempts && !HasAnyValidSwap(board))
         {
-            board = _generator.Generate(Config, Rng);
+            board = NewBoard();
             attemptsUsed++;
         }
 
         return board;
     }
+
+    private Board NewBoard() =>
+        Luck <= 0
+            ? _generator.Generate(Config, Rng)
+            : _generator.GenerateSeeded(
+                Config, Rng, _planner, Luck, Config.AllowDiagonals, Config.AllowBentPaths ? 1 : 0);
 
     /// <summary>Board-parameterized form of <see cref="HasAnyValidSwap"/>, usable on candidates not yet installed.</summary>
     private bool HasAnyValidSwap(Board board)

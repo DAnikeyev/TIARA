@@ -51,6 +51,9 @@ public sealed class WordFinder
 
     private readonly Trie _trie;
 
+    /// <summary>The trie this finder searches — also the engine's entry into the shared smart-drop planner.</summary>
+    public Trie Trie => _trie;
+
     public WordFinder(Trie trie)
     {
         ArgumentNullException.ThrowIfNull(trie);
