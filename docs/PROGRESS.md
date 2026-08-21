@@ -276,3 +276,17 @@ this branch up — merge via PR when ready).
   New Board resets, shuffle completes. Launch smoke test: the branch app runs with the
   user's real config (5×5, 31,139 words). Two harness-side false alarms fixed during
   bring-up (a "garbage" path that spelled a real word; a score read mid-count-up).
+- `trail 04` — diagonal aiming fix (user report: a diagonal drag "almost always picks
+  an adjacent tile"). Root cause: `ExtendTrail` used literal cell containment
+  (`CellFromPoint`), which hands each orthogonal neighbor its entire shared edge — a
+  drag at any angle under 45° crosses that edge a few px before it could reach the
+  diagonal cell's corner, so the orthogonal cell joined the trail first. Fix: during a
+  drag the pointer now *aims from the trail-end tile's center* (`StepFromPoint`): one
+  activation gate (larger axis offset ≥ 0.6 cells — past the tile edge, with margin
+  that also prevents step/backtrack bounce) plus one sector decision — diagonal iff
+  min(|dx|,|dy|) ≥ max(|dx|,|dy|)·(√2−1) (tan 22.5°, eight equal sectors), so a
+  diagonal is exactly as wide a target as an orthogonal step; orthogonal-only mode
+  falls back to the dominant axis. Out-of-bounds/empty targets and the
+  backtrack/visited rules are unchanged; `IsStepAllowed` (adjacency now guaranteed by
+  construction) and the dead swap-era `_dragAnchor` field were removed. Build 0
+  errors/warnings; `dotnet test` → 152/152.

@@ -119,7 +119,6 @@ public sealed class BoardControl : Canvas
 
     private Board? _board;
     private TilePos? _selected;
-    private TilePos? _dragAnchor;
 
     /// <summary>Generation of the running hint flash; bumping it retires the pulse loop early.</summary>
     private int _hintRun;
@@ -174,7 +173,6 @@ public sealed class BoardControl : Canvas
         ClearBanners(); // the round-over banner dies with the board it summarized
         _board = board;
         _selected = null;
-        _dragAnchor = null;
         _trail.Clear(); // a half-traced drag dies with the board it was tracing on
         _trailActive = false;
         _affordances.Clear(); // Children.Clear() below takes the outlines off the canvas
@@ -570,6 +568,25 @@ public sealed class BoardControl : Canvas
     /// </summary>
     public bool DiagonalStepsAllowed { get; set; } = true;
 
+    /// <summary>
+    /// How far past the trail-end tile's center the pointer must travel before a step
+    /// fires, in cell units (larger of the two axis offsets). Past the tile edge
+    /// (0.5) with wobble margin; being above 0.5 also guarantees a fresh step can't
+    /// immediately un-fire itself — after the step the pointer sits ≤ 1 − this from
+    /// the new center, below the threshold, so no bounce.
+    /// </summary>
+    private const double StepActivationCells = 0.6;
+
+    /// <summary>
+    /// Axis-offset ratio (shorter ÷ longer) at which a drag counts as diagonal:
+    /// √2 − 1 = tan 22.5°, eight equal sectors around the tile center. Containment
+    /// hit-testing handed the orthogonal neighbors the whole edge strip and left
+    /// diagonals only the exact corner point, so near-45° drags practically never
+    /// reached one. Equal sectors make a diagonal exactly as wide a target as an
+    /// orthogonal step.
+    /// </summary>
+    private static readonly double DiagonalSectorRatio = Math.Sqrt(2) - 1;
+
     /// <summary>The player released a traced path; empty trails are never submitted.</summary>
     public event EventHandler<TrailSubmittedEventArgs>? TrailSubmitted;
 
@@ -668,20 +685,21 @@ public sealed class BoardControl : Canvas
     }
 
     /// <summary>
-    /// Trail extension rule: the cell under the pointer joins when it is adjacent to
-    /// the trail's end (diagonals per <see cref="DiagonalStepsAllowed"/>) and not yet
-    /// visited; stepping back onto the previous cell pops the trail's tail instead.
+    /// Trail extension rule: the pointer aims from the trail-end tile's center — its
+    /// offset falls into one of eight equal 45° sectors (<see cref="StepFromPoint"/>),
+    /// and that sector's neighbor joins when not yet visited; stepping back onto the
+    /// previous cell pops the trail's tail instead. Sector aim replaces literal cell
+    /// containment, which made diagonals nearly unhittable: a drag at 45° crosses
+    /// into an orthogonal neighbor's edge strip first, and that cell joined the
+    /// trail before the pointer ever reached the diagonal.
     /// </summary>
     private void ExtendTrail(Point position)
     {
-        if (CellFromPoint(position) is not { } cell || _trail.Count == 0)
+        if (_trail.Count == 0 || StepFromPoint(position, _trail[^1]) is not { } target)
             return;
 
         var last = _trail[^1];
-        if (cell == last)
-            return;
-
-        if (_trail.Count >= 2 && cell == _trail[^2])
+        if (_trail.Count >= 2 && target == _trail[^2])
         {
             // Backtrack: un-light the tail and step back onto it.
             HighlightTrailCell(last, on: false);
@@ -689,11 +707,47 @@ public sealed class BoardControl : Canvas
             return;
         }
 
-        if (!IsStepAllowed(last, cell) || _trail.Contains(cell))
+        if (_trail.Contains(target))
             return;
 
-        _trail.Add(cell);
-        HighlightTrailCell(cell, on: true);
+        _trail.Add(target);
+        HighlightTrailCell(target, on: true);
+    }
+
+    /// <summary>
+    /// The neighbor of <paramref name="anchor"/> the pointer is aiming at, or null
+    /// while it stays within <see cref="StepActivationCells"/> of the anchor's
+    /// center, or when the aimed neighbor is not a steppable tile (edge of the
+    /// board, empty cell). Both axis offsets pass one activation gate and one
+    /// sector decision together, so there is no race between "crossed this edge
+    /// first" and "crossed that one" — the reason diagonals used to lose to every
+    /// orthogonal neighbor.
+    /// </summary>
+    private TilePos? StepFromPoint(Point position, TilePos anchor)
+    {
+        if (_board is null)
+            return null;
+
+        var dx = position.X - (anchor.Col + 0.5) * TileView.CellSize;
+        var dy = position.Y - (anchor.Row + 0.5) * TileView.CellSize;
+
+        var ax = Math.Abs(dx);
+        var ay = Math.Abs(dy);
+        var along = Math.Max(ax, ay);
+        if (along < StepActivationCells * TileView.CellSize)
+            return null;
+
+        var diagonal = DiagonalStepsAllowed && Math.Min(ax, ay) >= along * DiagonalSectorRatio;
+        var row = anchor.Row + (diagonal || ay > ax ? Math.Sign(dy) : 0);
+        var col = anchor.Col + (diagonal || ax >= ay ? Math.Sign(dx) : 0);
+        var target = new TilePos(row, col);
+
+        if (target.Row < 0 || target.Col < 0 ||
+            target.Row >= _board.Size || target.Col >= _board.Size ||
+            _board[target.Row, target.Col] is null)
+            return null;
+
+        return target;
     }
 
     private void SubmitTrail()
@@ -717,15 +771,6 @@ public sealed class BoardControl : Canvas
     {
         foreach (var cell in _trail)
             HighlightTrailCell(cell, on: false);
-    }
-
-    private bool IsStepAllowed(TilePos from, TilePos to)
-    {
-        var dr = Math.Abs(from.Row - to.Row);
-        var dc = Math.Abs(from.Col - to.Col);
-        if (dr + dc == 0 || dr > 1 || dc > 1)
-            return false; // not an adjacent step
-        return DiagonalStepsAllowed || dr == 0 || dc == 0;
     }
 
     /// <summary>The cell under a canvas point, or null when outside the board / over an empty cell.</summary>
