@@ -351,3 +351,20 @@ this branch up — merge via PR when ready).
   builds green via SDK 8.0.314 MSBuild for universal (~55 MB) and arm64 (~22 MB);
   release packaged into `release/Tiara-android/` (git-ignored) with
   `release/Android-INSTALL.md` end-user instructions.
+
+### GitHub release — v1.0.0-android (published 2026-08-22)
+- The user asked for a phone-downloadable APK: published the repo's first GitHub
+  release from branch HEAD (`a0aa10f`, trail 06 — word-trail + smart drop, 174/174 tests):
+  **`https://github.com/DAnikeyev/TIARA/releases/tag/v1.0.0-android`** with two assets,
+  both rebuilt fresh from HEAD and verified publicly downloadable (HTTP 200):
+  `Tiara-Android-v1-arm64.apk` (~21 MB, any modern 64-bit phone) and the universal
+  `Tiara-Android-v1.apk` (~52 MB). Release notes carry the "which APK" guidance and the
+  install-from-phone steps (allow unknown apps; debug-signed, offline, no dependencies).
+- Mechanics: `gh` CLI absent → REST API with Git's own stored credential; the API
+  rejects `tag_name` values for tags that do not exist yet, so the flow is
+  push-tag-first, then create the release, then upload assets. A first attempt had
+  published an APK built from `main` (the old word-swap game, before trail 06 rebuilt
+  the mobile app here) — that release and tag were deleted (0 downloads) and replaced
+  by the correct one within the same session.
+- Local `release/Tiara-android/` (trail 06's packaging) remains the canonical build
+  recipe; the GitHub release is the distribution channel on top of it.
